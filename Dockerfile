@@ -13,9 +13,8 @@ COPY tsconfig.json ./
 COPY server ./server
 COPY src ./src
 
-# Persistent volume directory for players.sqlite and leaderboard.json
+# Persistent volume directory for players.sqlite and leaderboard.json (mounted via Railway / Docker Volume)
 RUN mkdir -p /data
-VOLUME ["/data"]
 
 ENV NODE_ENV=production \
     PORT=8787 \

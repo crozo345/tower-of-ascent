@@ -35,8 +35,8 @@ jobs:
 
       - name: Build production web game
         env:
-          VITE_LEADERBOARD_API_URL: ${{ vars.VITE_LEADERBOARD_API_URL || 'https://suburban-scoring-code-expanding.trycloudflare.com' }}
-          VITE_WORLD_URL: ${{ vars.VITE_WORLD_URL || 'wss://suburban-scoring-code-expanding.trycloudflare.com/world' }}
+          VITE_LEADERBOARD_API_URL: ${{ vars.VITE_LEADERBOARD_API_URL || 'https://tower-of-ascent-production.up.railway.app' }}
+          VITE_WORLD_URL: ${{ vars.VITE_WORLD_URL || 'wss://tower-of-ascent-production.up.railway.app/world' }}
         run: npm run build
 
       - name: Setup GitHub Pages
