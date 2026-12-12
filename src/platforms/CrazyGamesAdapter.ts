@@ -58,6 +58,10 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   public sdkReady = false;
   private hooks: PlatformAudioHooks = {};
   private gameplayActive = false;
+  private pendingLoadingStart = false;
+  private pendingLoadingStop = false;
+  private pendingGameplayStart = false;
+  private pendingInviteRoomId: string | null = null;
 
   private get sdk(): CrazyGamesSDKv3 | undefined {
     return typeof window !== 'undefined' ? window.CrazyGames?.SDK : undefined;
@@ -75,10 +79,31 @@ export class CrazyGamesAdapter implements PlatformAdapter {
       if (typeof sdk.init === 'function') {
         await Promise.race([
           sdk.init(),
-          new Promise<void>((resolve) => setTimeout(resolve, 1400)),
+          new Promise<void>((resolve) => setTimeout(resolve, 12000)),
         ]);
       }
       this.sdkReady = true;
+
+      // Flush any lifecycle events that were queued while SDK.init() was completing
+      if (this.pendingLoadingStart) {
+        this.pendingLoadingStart = false;
+        try { sdk.game?.loadingStart?.(); } catch {}
+      }
+      if (this.pendingLoadingStop) {
+        this.pendingLoadingStop = false;
+        try { sdk.game?.loadingStop?.(); } catch {}
+      }
+      if (this.pendingGameplayStart && !this.gameplayActive) {
+        this.pendingGameplayStart = false;
+        this.gameplayActive = true;
+        try { sdk.game?.gameplayStart?.(); } catch {}
+      }
+      if (this.pendingInviteRoomId) {
+        const rid = this.pendingInviteRoomId;
+        this.pendingInviteRoomId = null;
+        try { sdk.game?.showInviteButton?.({ roomId: rid }); } catch {}
+      }
+
       // Sync initial CrazyGames mute setting and subscribe to live mute toggles from CrazyGames toolbar!
       if (typeof sdk.game?.settings?.muteAudio === 'boolean') {
         this.hooks.onMuteRequested?.(sdk.game.settings.muteAudio);
@@ -96,6 +121,10 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   }
 
   public loadingStart(): void {
+    if (!this.sdkReady) {
+      this.pendingLoadingStart = true;
+      return;
+    }
     try {
       this.sdk?.game?.loadingStart?.();
     } catch {
@@ -104,6 +133,10 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   }
 
   public loadingFinished(): void {
+    if (!this.sdkReady) {
+      this.pendingLoadingStop = true;
+      return;
+    }
     try {
       this.sdk?.game?.loadingStop?.();
     } catch {
@@ -112,6 +145,10 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   }
 
   public gameplayStart(): void {
+    if (!this.sdkReady) {
+      this.pendingGameplayStart = true;
+      return;
+    }
     if (this.gameplayActive) return;
     this.gameplayActive = true;
     try {
@@ -122,7 +159,8 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   }
 
   public gameplayStop(): void {
-    if (!this.gameplayActive) return;
+    this.pendingGameplayStart = false;
+    if (!this.sdkReady || !this.gameplayActive) return;
     this.gameplayActive = false;
     try {
       this.sdk?.game?.gameplayStop?.();
@@ -132,6 +170,7 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   }
 
   public happyTime(): void {
+    if (!this.sdkReady) return;
     try {
       this.sdk?.game?.happytime?.();
     } catch {
@@ -140,6 +179,7 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   }
 
   public async getUserProfile(): Promise<PlatformUserProfile> {
+    if (!this.sdkReady) return { nickname: null };
     try {
       const user = await this.sdk?.user?.getUser?.();
       return { nickname: user?.username ?? null };
@@ -192,14 +232,21 @@ export class CrazyGamesAdapter implements PlatformAdapter {
   }
 
   public showInviteButton(roomId: string): void {
+    const clean = roomId.trim().toUpperCase();
+    if (!this.sdkReady) {
+      this.pendingInviteRoomId = clean;
+      return;
+    }
     try {
-      this.sdk?.game?.showInviteButton?.({ roomId: roomId.trim().toUpperCase() });
+      this.sdk?.game?.showInviteButton?.({ roomId: clean });
     } catch {
       // Non-fatal outside CrazyGames container
     }
   }
 
   public hideInviteButton(): void {
+    this.pendingInviteRoomId = null;
+    if (!this.sdkReady) return;
     try {
       this.sdk?.game?.hideInviteButton?.();
     } catch {
