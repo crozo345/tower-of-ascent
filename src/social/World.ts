@@ -131,10 +131,25 @@ export class World {
   private readonly visibleIds=new Set<string>();
   private sampleAge=0;
   private displayTime=0;
-  private socket:WebSocket;private visuals=new Map<string,Visual>();private stall=shop();private scene:T.Scene;
+  private physicsAcc=0;
+  private jumpPending=false;
+  private lastRoomSyncKey='';
+  private reconnectAttempts=0;
+  private reconnectTimer:number|null=null;
+  private readonly url:string;
+  private readonly playerName:string;
+  private readonly playerSkin:string;
+  private readonly request?:JoinRequest;
+  private readonly fx:(s:string)=>void;
+  private socket!:WebSocket;private visuals=new Map<string,Visual>();private stall=shop();private scene:T.Scene;
   private tower:BuiltTower;private publish:(v:View)=>void;private next=0;private edge=false;private stopped=false;
-  private clock=0;private updateAt=0;private timeout:number;private lastUI=0;
+  private clock=0;private updateAt=0;private timeout:number|null=null;private lastUI=0;
   view:View={};down=false;up=false;blocked=false;
+  private readonly noopEvents = {
+    onJump:()=>{},onLand:()=>{},onBounce:()=>{},onLadderStep:()=>{},
+    onCollectCoin:()=>{},onWallBump:()=>{},onFallRespawn:()=>{},
+    onCheckpoint:()=>{},onVictory:()=>{},
+  };
   constructor(
     url:string,
     scene:T.Scene,
@@ -145,64 +160,90 @@ export class World {
     fx:(s:string)=>void,
     request?:JoinRequest
   ){
+    this.url=url;this.playerName=name;this.playerSkin=skin;this.request=request;this.fx=fx;
     this.scene=scene;this.tower=tower;this.publish=publish;scene.add(this.stall.g,this.court);
-    const socket=this.socket=new WebSocket(url);const key='ascent.guest:'+url;
-    this.timeout=window.setTimeout(()=>{if(!this.view.frame)socket.close();},10000);
+    this.connect();
+  }
+  private connect(){
+    if(this.stopped)return;
+    if(this.timeout!==null){clearTimeout(this.timeout);this.timeout=null;}
+    const socket=this.socket=new WebSocket(this.url);const key='ascent.guest:'+this.url;
+    this.updateAt=performance.now();
+    this.timeout=window.setTimeout(()=>{if(!this.view.frame&&socket.readyState===WebSocket.OPEN)socket.close();},14000);
     socket.onopen=()=>{
       try{
+        // Reconnect into the exact active room if we already joined one!
+        const activeCode=this.view.room?.code;
+        const useReconnect=this.reconnectAttempts>0&&!!activeCode;
         this.send({
           type:'join',
-          name,
-          skin,
+          name:this.playerName,
+          skin:this.playerSkin,
           token:localStorage.getItem(key),
-          mode:request?.mode??'public',
-          roomCode:request?.roomCode,
-          password:request?.password,
-          roomName:request?.roomName,
-          visibility:request?.visibility,
-          maxPlayers:request?.maxPlayers,
+          mode:useReconnect?'join':(this.request?.mode??'public'),
+          roomCode:useReconnect?activeCode:this.request?.roomCode,
+          password:this.request?.password,
+          roomName:this.request?.roomName,
+          visibility:this.request?.visibility,
+          maxPlayers:this.request?.maxPlayers,
         });
       }catch{socket.close();}
     };
     socket.onclose=e=>{
-      if(!this.stopped){
-        if(e.code===WS_CLOSE_CODES.DUPLICATE)this.view.error='duplicate';
-        else if(e.code===WS_CLOSE_CODES.ROOM_FULL)this.view.error='room_full';
-        else if(e.code===WS_CLOSE_CODES.ROOM_NOT_FOUND)this.view.error='room_not_found';
-        else if(e.code===WS_CLOSE_CODES.WRONG_PASSWORD)this.view.error='wrong_password';
-        else if(e.code===WS_CLOSE_CODES.SERVER_FULL)this.view.error='server_full';
-        else this.view.error='offline';
-        this.flush();
+      if(this.stopped)return;
+      // Intentional server rejection codes should NEVER auto-retry
+      if(e.code===WS_CLOSE_CODES.DUPLICATE){this.view.error='duplicate';this.flush();return;}
+      if(e.code===WS_CLOSE_CODES.ROOM_FULL){this.view.error='room_full';this.flush();return;}
+      if(e.code===WS_CLOSE_CODES.ROOM_NOT_FOUND){this.view.error='room_not_found';this.flush();return;}
+      if(e.code===WS_CLOSE_CODES.WRONG_PASSWORD){this.view.error='wrong_password';this.flush();return;}
+      if(e.code===WS_CLOSE_CODES.SERVER_FULL){this.view.error='server_full';this.flush();return;}
+      // Transient network hiccup: silently auto-reconnect up to 3 times before showing Connection Lost!
+      if(this.view.frame&&this.reconnectAttempts<3){
+        this.reconnectAttempts++;
+        this.reconnectTimer=window.setTimeout(()=>this.connect(),900*this.reconnectAttempts);
+        return;
       }
+      this.view.error='offline';
+      this.flush();
     };
     socket.onmessage=e=>{
       if(this.stopped)return;
       const m=JSON.parse(e.data);
       if(m.type==='welcome'){
+        this.reconnectAttempts=0;
+        this.view.error=undefined;
         if(m.room)this.view.room=m.room;
         try{localStorage.setItem(key,m.token)}catch{socket.close()}
         this.flush();
         return;
       }
       if(m.type==='frame'){
+        this.reconnectAttempts=0;
         this.visibleIds.clear();
         for(const avatar of m.players)this.visibleIds.add(avatar.id);
         for(const [id,v] of this.visuals)if(!this.visibleIds.has(id)){v.dispose();this.visuals.delete(id);}
         this.view.frame=m;
         if(m.room)this.view.room=m.room;
         this.clock=m.time;this.updateAt=performance.now();
-        if(this.updateAt-this.lastUI>95){this.flush();this.lastUI=this.updateAt;}return;
+        // Throttle React HUD re-renders to 4Hz (250ms) so WebGL stays buttery-smooth 60 FPS!
+        const rKey=m.room?`${m.room.code}:${m.room.players}:${m.room.maxPlayers}`:'';
+        if(rKey!==this.lastRoomSyncKey||this.updateAt-this.lastUI>250){
+          this.lastRoomSyncKey=rKey;
+          this.flush();
+          this.lastUI=this.updateAt;
+        }
+        return;
       }
       if(m.type==='account'){
         this.view.account=m;const picked=new Set(m.picked);
-        for(const c of tower.colliders)if(c.kind==='collectible'&&c.mesh)c.mesh.visible=!picked.has(c.id);
+        for(const c of this.tower.colliders)if(c.kind==='collectible'&&c.mesh)c.mesh.visible=!picked.has(c.id);
       }
-      if(m.type==='checkpoint'){tower.markCheckpointActivated(m.key,m.floor);fx('checkpoint');this.notice('checkpoint');}
-      if(m.type==='coin')fx('coin');
+      if(m.type==='checkpoint'){this.tower.markCheckpointActivated(m.key,m.floor);this.fx('checkpoint');this.notice('checkpoint');}
+      if(m.type==='coin')this.fx('coin');
       if(m.type==='note'){
-        fx(m.message);
+        this.fx(m.message);
         if(!['jump','land','ladder','bounce'].includes(m.message))this.notice(m.message);
-        if(m.message==='summit')tower.resetCheckpoints();
+        if(m.message==='summit')this.tower.resetCheckpoints();
       }
       this.flush();
     };
@@ -263,31 +304,114 @@ export class World {
       visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge);}
   }
   tick(dt:number,p:PlayerController,input:InputState,yaw:number,camera:T.Camera,shiftLock=false){
-    const now=performance.now();this.edge ||= input.jumpJustPressed;
+    const now=performance.now();
+    this.edge ||= input.jumpJustPressed;
+    this.jumpPending ||= input.jumpJustPressed;
     if(input.respawnJustPressed)this.send({type:'respawn'});
     if(now>=this.next){
-      this.next=now+30;
-      this.send({type:'input',x:input.moveX,z:input.moveZ,jump:input.jumpPressed||this.up,edge:this.edge,down:this.down||input.flyDownPressed,run:input.sprint,lock:shiftLock,yaw,aim:camera.getWorldDirection(this.aim).toArray(),paused:this.blocked});this.edge=false;
+      this.next=now+33;
+      this.send({type:'input',x:input.moveX,z:input.moveZ,jump:input.jumpPressed||this.up,edge:this.edge,down:this.down||input.flyDownPressed,run:input.sprint,lock:shiftLock,yaw,aim:camera.getWorldDirection(this.aim).toArray(),paused:this.blocked});
+      this.edge=false;
     }
     const f=this.view.frame;if(!f)return;
-    if(now-this.updateAt>5000){this.socket.close();return;}
-    // Filter network jitter without letting visual motion run ahead during a stall.
-    const estimate=this.clock+Math.min(.075,(now-this.updateAt)/1000);
+    // Generous 18s timeout (ignored while tab is backgrounded) so normal latency jitter NEVER kills the socket!
+    if(!document.hidden&&now-this.updateAt>18000&&this.socket.readyState===WebSocket.OPEN){
+      this.socket.close();
+      return;
+    }
+    const estimate=this.clock+Math.min(.09,(now-this.updateAt)/1000);
     const drift=estimate-(this.displayTime+dt);
-    this.displayTime=Math.abs(drift)>.15?estimate:Math.min(this.clock+.075,this.displayTime+dt+Math.max(-dt*.2,Math.min(dt*.2,drift*.12)));
+    this.displayTime=Math.abs(drift)>.2?estimate:Math.min(this.clock+.09,this.displayTime+dt+Math.max(-dt*.2,Math.min(dt*.2,drift*.12)));
     const t=this.displayTime;
-    this.sampleAge=Math.max(0,Math.min(.055,t-this.clock));
+    this.sampleAge=Math.max(0,Math.min(.06,t-this.clock));
     this.tower.updateDynamic(dt,t);this.stall.g.visible=p.currentFloor<2;this.stall.tick(t);
-    const a=f.players.find(a=>a.id===f.id);if(!a)return;
+
+    const a=f.players.find(pl=>pl.id===f.id);if(!a)return;
     const dest=this.dest.fromArray(a.p);
     dest.x+=a.v[0]*this.sampleAge;dest.y+=a.v[1]*this.sampleAge;dest.z+=a.v[2]*this.sampleAge;
-    if(arena(a.p)!==(p.position.x < -30)){
+
+    const inArena=arena(a.p);
+    const teleported=inArena!==(p.position.x < -30) || p.position.distanceTo(dest)>5.5;
+    const serverForced=(a.shocked??0)>0 || (a.ragdoll??0)>0 || !!a.anchor;
+
+    if(teleported){
       p.position.copy(dest);
-      this.stall.g.visible=!arena(a.p);
+      p.velocity.fromArray(a.v);
+      p.facingYaw=a.yaw;
+      p.grounded=a.ground;
+      p.isClimbing=a.climbing;
+      this.stall.g.visible=!inArena;
+    }else if(serverForced){
+      // Server-authoritative slap ragdoll, electric shock freeze, or grappling hook pull
+      p.position.lerp(dest,1-Math.exp(-dt*24));
+      p.velocity.fromArray(a.v);
+      p.facingYaw=a.yaw;
+      p.grounded=a.ground;
+      p.isClimbing=a.climbing;
+    }else if(!this.blocked){
+      // =========================================================================
+      // TRUE 0ms CLIENT-SIDE PREDICTION + GENTLE SERVER RECONCILIATION!
+      // Controls respond INSTANTLY (identical to local Solo play even at 200ms ping!)
+      // =========================================================================
+      const physStep=1/120;
+      this.physicsAcc=Math.min(0.08,this.physicsAcc+dt);
+      let steps=0;
+      while(this.physicsAcc>=physStep&&steps<6){
+        this.physicsAcc-=physStep;
+        steps++;
+        const stepInput:InputState={
+          ...input,
+          jumpJustPressed:this.jumpPending,
+          jumpPressed:input.jumpPressed||this.up,
+          flyDownPressed:input.flyDownPressed||this.down,
+        };
+        this.jumpPending=false;
+        if(inArena){
+          const mx=stepInput.moveZ*Math.sin(yaw)-stepInput.moveX*Math.cos(yaw);
+          const mz=stepInput.moveZ*Math.cos(yaw)+stepInput.moveX*Math.sin(yaw);
+          const spd=(stepInput.sprint?10.2:7.4)/Math.max(1,Math.hypot(mx,mz));
+          const b=1-Math.exp(-(p.grounded?15:2.5)*physStep);
+          p.velocity.x+=(mx*spd-p.velocity.x)*b;
+          p.velocity.z+=(mz*spd-p.velocity.z)*b;
+          if(shiftLock)p.facingYaw=yaw;
+          else if(mx*mx+mz*mz>.01)p.facingYaw=Math.atan2(mx,mz);
+          if(stepInput.jumpJustPressed&&p.grounded){p.velocity.y=13.6;p.grounded=false;}
+          p.velocity.y-=32*physStep;
+          p.position.addScaledVector(p.velocity,physStep);
+          const edge=18-.55;
+          p.position.x=-62+Math.max(-edge,Math.min(edge,p.position.x+62));
+          p.position.z=Math.max(-edge,Math.min(edge,p.position.z));
+          if(p.position.y<=0){p.position.y=0;p.velocity.y=0;p.grounded=true;}
+        }else{
+          if(a.flying){
+            const targetVy=stepInput.jumpPressed?9.0:stepInput.flyDownPressed?-9.0:p.position.y<.65?2.2:0;
+            p.velocity.y+=(targetVy-p.velocity.y)*.12+32*physStep;
+            p.grounded=false;
+          }
+          p.step(physStep,stepInput,yaw,this.tower.colliders,'checkpoint',this.noopEvents);
+          if(shiftLock&&!p.isClimbing)p.facingYaw=yaw;
+          if(p.position.y>325){p.position.y=325;p.velocity.y=0;}
+        }
+      }
+      // Smoothly reconcile small drift toward authoritative server without snapping or fighting player input!
+      const err=p.position.distanceTo(dest);
+      if(err>0.45){
+        const pullRate=err>2.4?12:5.5;
+        p.position.lerp(dest,1-Math.exp(-dt*pullRate));
+      }
     }
-    p.position.lerp(dest,p.position.distanceTo(dest)>3?1:1-Math.exp(-dt*36));
-    p.velocity.fromArray(a.v);p.facingYaw=a.yaw;p.grounded=a.ground;p.isClimbing=a.climbing;p.climbSpeed=a.v[1];p.currentFloor=f.floor;p.checkpointFloor=f.cp;p.falls=f.falls;
-    p.isSprinting=Math.hypot(a.v[0],a.v[2])>8;p.groundBelowY=a.ground?p.position.y:null;
+
+    p.currentFloor=f.floor;p.checkpointFloor=f.cp;p.falls=f.falls;
+    p.isSprinting=Math.hypot(p.velocity.x,p.velocity.z)>8;
+    p.groundBelowY=p.grounded?p.position.y:p.groundBelowY;
   }
-  dispose(){this.stopped=true;clearTimeout(this.timeout);this.socket.close();this.visuals.forEach(v=>v.dispose());release(this.stall.g);release(this.court);}
+  dispose(){
+    this.stopped=true;
+    if(this.timeout!==null)clearTimeout(this.timeout);
+    if(this.reconnectTimer!==null)clearTimeout(this.reconnectTimer);
+    this.socket.close();
+    this.visuals.forEach(v=>v.dispose());
+    release(this.stall.g);
+    release(this.court);
+  }
 }

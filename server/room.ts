@@ -360,7 +360,7 @@ export class Runner {
     }
     if(this.zapTimer>0){this.zapTimer=Math.max(0,this.zapTimer-step);if(this.zapTimer===0)this.zapTarget=null;}
     this.portalCooldown=Math.max(0,this.portalCooldown-step);
-    if(performance.now()-this.last>600&&!this.paused){this.input=empty();this.paused=true;this.stop();}
+    if(performance.now()-this.last>4000&&!this.paused){this.input=empty();this.paused=true;this.stop();}
     if(arena(this.pos)){
       if(this.shocked>0){
         p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;
@@ -615,7 +615,7 @@ export function attachRoom(
     ws.on('message',buf=>{
       try{
         if(performance.now()-windowStart>1000){windowStart=performance.now();count=0;}
-        if(++count>100)return ws.close(1008);
+        if(++count>180)return ws.close(1008);
         const m=JSON.parse(buf.toString());
         const currentRoom=socketRoom.get(ws);
         if(currentRoom){

@@ -173,21 +173,25 @@ export const App: React.FC = () => {
     }
   }, [showSettings, showStats, showLeaderboard, showRoomBrowser]);
 
-  // Keep CrazyGames modern Multiplayer Room state (updateRoom / leftRoom) synced with active room capacity!
+  // Keep CrazyGames modern Multiplayer Room state (updateRoom / leftRoom) synced ONLY when room/joinability actually changes!
+  const activeRoom = social?.frame?.room ?? social?.room;
+  const activeRoomCode = activeRoom?.code ?? null;
+  const activeRoomName = activeRoom?.name ?? '';
+  const activeRoomJoinable = activeRoom ? activeRoom.players < activeRoom.maxPlayers : false;
+  const hasSocialError = Boolean(social?.error);
+
   useEffect(() => {
     const adapter = adapterRef.current;
     if (!adapter) return;
-    const room = social?.frame?.room ?? social?.room;
-    if (phase === 'playing' && room && !social?.error) {
-      const isJoinable = room.players < room.maxPlayers;
+    if (phase === 'playing' && activeRoomCode && !hasSocialError) {
       if (adapter.updateMultiplayerRoom) {
         adapter.updateMultiplayerRoom({
-          roomId: room.code,
-          roomName: room.name,
-          isJoinable,
+          roomId: activeRoomCode,
+          roomName: activeRoomName,
+          isJoinable: activeRoomJoinable,
         });
-      } else if (isJoinable) {
-        adapter.showInviteButton?.(room.code);
+      } else if (activeRoomJoinable) {
+        adapter.showInviteButton?.(activeRoomCode);
       } else {
         adapter.hideInviteButton?.();
       }
@@ -196,7 +200,7 @@ export const App: React.FC = () => {
     } else {
       adapter.hideInviteButton?.();
     }
-  }, [phase, social?.frame?.room, social?.room, social?.error]);
+  }, [phase, activeRoomCode, activeRoomName, activeRoomJoinable, hasSocialError]);
 
   // If an invited or code-joined room rejects for wrong password, open RoomBrowserModal prefilled cleanly
   useEffect(() => {

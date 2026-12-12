@@ -157,7 +157,7 @@ export class GameRoom {
     const runners = this.activeRunners();
     for (const [ws, r] of this.clients) {
       try {
-        if (now - r.last > 30_000) {
+        if (now - r.last > 60_000) {
           ws.terminate();
         } else {
           r.tick(time, runners);
