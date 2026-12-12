@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: tower-of-ascent-server
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "8787"
+      - key: TOWER_DATA
+        value: /tmp/tower-data
+      - key: TOWER_BOTS
+        value: "1"
+      - key: CORS_ORIGIN
+        value: "*"
