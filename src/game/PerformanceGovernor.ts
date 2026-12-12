@@ -74,8 +74,13 @@ export function classifyDeviceProfile(
     /mali-4|mali-t[678]|mali-g3|mali-g5[12]|adreno.*(3\d\d|4\d\d|50\d|51\d|610)|powervr|sgx|intel\(r\) hd graphics (400|500|505|515)/.test(
       gpuLower
     );
+  const isIntegratedDesktopGpu =
+    /vega|radeon\(tm\) graphics|amd radeon graphics|intel\(r\) uhd|intel\(r\) iris|intel\(r\) hd graphics|uhd graphics|iris\(r\)/.test(
+      gpuLower
+    );
   const isFlagshipGpu =
-    /rtx|gtx|radeon rx|apple m[1-9]|apple gpu|adreno.*(7[3456]\d|8\d\d)|immortalis|mali-g7[12]/.test(
+    !isIntegratedDesktopGpu &&
+    /rtx|gtx|radeon rx|arc a\d|apple m[1-9]|apple gpu|adreno.*(7[3456]\d|8\d\d)|immortalis|mali-g7[12]/.test(
       gpuLower
     );
 
@@ -112,7 +117,7 @@ export function classifyDeviceProfile(
     };
   }
 
-  if (isFlagshipGpu || (cores >= 8 && (memoryGb === null || memoryGb >= 8))) {
+  if (isFlagshipGpu) {
     return {
       recommendedQuality: 'high',
       deviceClass: 'high-end',
@@ -244,11 +249,11 @@ export class PerformanceGovernor {
       }
     }
 
-    // 2. SUSTAINED LAG STEP-DOWN: avg FPS < 34 over last 3.0 seconds (6 buckets) -> drop 1 tier!
+    // 2. SUSTAINED LAG STEP-DOWN: avg FPS < 42 over last 3.0 seconds (6 buckets) -> drop 1 tier!
     if (this.fpsHistory.length >= 6 && this.currentIdx > 0) {
       const recent6 = this.fpsHistory.slice(-6);
       const avg6 = recent6.reduce((a, b) => a + b, 0) / recent6.length;
-      if (avg6 < 34) {
+      if (avg6 < 42) {
         const previous = QUALITY_LADDER[this.currentIdx];
         this.currentIdx = Math.max(0, this.currentIdx - 1);
         const next = QUALITY_LADDER[this.currentIdx];

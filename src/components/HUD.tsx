@@ -27,6 +27,8 @@ import { FLOOR_METAS, TOTAL_FLOORS } from '../game/constants';
 import { formatTimeMs } from '../storage/persistence';
 import { t } from '../i18n/translations';
 
+const REVERSED_FLOOR_METAS = [...FLOOR_METAS].reverse();
+
 interface HUDProps {
   online?:boolean;
   hud: HudSnapshot;
@@ -45,7 +47,7 @@ interface HUDProps {
   onToggleDevFly?: () => void;
 }
 
-export const HUD: React.FC<HUDProps> = ({
+export const HUD: React.FC<HUDProps> = React.memo(({
   online,
   hud,
   mode,
@@ -305,7 +307,7 @@ export const HUD: React.FC<HUDProps> = ({
       <div className="tower-progress-rail" aria-label="Tower Progress">
         <div className="tower-progress-summit"><Trophy size={17}/></div>
         <div className="tower-progress-segments">
-          {[...FLOOR_METAS].reverse().map((fm) => (
+          {REVERSED_FLOOR_METAS.map((fm) => (
             <div
               key={fm.index}
               className={`tower-segment ${
@@ -366,4 +368,4 @@ export const HUD: React.FC<HUDProps> = ({
       )}
     </div>
   );
-};
+});

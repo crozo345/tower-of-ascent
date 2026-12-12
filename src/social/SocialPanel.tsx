@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,Bot,X,Share2,Check,DoorOpen,Lock,Globe,PlayCircle} from 'lucide-react';
 import {items,prices,arena,atGate, type Item, type JoinErrorCode, type ShopItem} from './protocol';
 import type {World,View} from './World';
@@ -34,7 +34,7 @@ const messages:Record<string,string[]>={
   hazard:['Watch out!','انتبه!'],
 };
 const icons:Record<Item,typeof Anchor>={hook:Anchor,slap:Hand,carpet:Wind,taser:Zap};
-export function SocialPanel({
+export const SocialPanel = React.memo(function SocialPanel({
   world,
   state,
   leave,
@@ -143,7 +143,8 @@ export function SocialPanel({
 
   const inside=me&&arena(me.p);
   const notice=state.notice==='slapOnly'?(ar?'الكف أو الصاعق فقط داخل الساحة':'Slap or Electric Taser only here'):state.notice==='arena'?(ar?'ادخل بوابة ساحة الكف يسار البداية':'Enter the Slap Zone left of spawn'):messages[state.notice??'']?.[ar?1:0];
-  const inUse=me?.flying||me?.anchor;
+  const isFlying=world.localFlying||Boolean(me?.flying);
+  const inUse=isFlying||Boolean(me?.anchor);
   const shelf=panel==='hook'||panel==='slap'||panel==='carpet'?panel:null;
   const Icon=shelf?icons[shelf]:Backpack;
 
@@ -197,7 +198,7 @@ export function SocialPanel({
       {(active==='hook'||active==='taser')&&!panel&&<div className="fp-crosshair"/>}
       {active==='taser'&&!panel&&<div style={{position:'fixed',left:'50%',top:'calc(50% + 22px)',transform:'translateX(-50%)',pointerEvents:'none',fontSize:'0.74rem',fontWeight:700,color:'#7dd3fc',textShadow:'0 1px 4px rgba(0,0,0,0.85)',letterSpacing:'0.02em',whiteSpace:'nowrap'}}>{ar?'وجّه نحو اللاعب أو اضغط عليه مباشرة':'Aim at player or tap them directly'}</div>}
       {active&&<div className="tool-use">
-        {me?.flying&&(['up','down'] as const).map(k=><button key={k} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);world[k]=true}} onLostPointerCapture={()=>world[k]=false}>{k==='up'?'↑':'↓'}</button>)}
+        {isFlying&&(['up','down'] as const).map(k=><button key={k} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);world[k]=true}} onLostPointerCapture={()=>world[k]=false}>{k==='up'?'↑':'↓'}</button>)}
         <button onClick={()=>world.use()} disabled={!inUse&&f.cooldown>0}>{inUse?(ar?'إيقاف':'Release'):name[active]} · {!inUse&&f.cooldown>0?f.cooldown.toFixed(1)+'s':'E'}{active==='carpet'&&' · ∞'}</button>
       </div>}
       {panel&&<div className="modal-backdrop" onClick={close}><div role="dialog" aria-modal="true" className="modal-card trade" onClick={e=>e.stopPropagation()}>
@@ -282,4 +283,4 @@ export function SocialPanel({
       {notice&&state.stamp&&Date.now()-state.stamp<2350&&<div role="status" key={state.stamp} className="hud-toast toast-info">{notice}</div>}
     </>}
   </div>;
-}
+});

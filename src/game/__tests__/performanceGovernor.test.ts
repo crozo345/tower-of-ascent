@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PerformanceGovernor } from '../PerformanceGovernor';
+import { classifyDeviceProfile, PerformanceGovernor } from '../PerformanceGovernor';
 
 function feedSeconds(
   gov: PerformanceGovernor,
@@ -59,5 +59,25 @@ describe('Smart PerformanceGovernor', () => {
     const gov = new PerformanceGovernor('high', false);
     feedSeconds(gov, 10.0, 12);
     expect(gov.currentQuality).toBe('high');
+  });
+
+  it('classifies integrated desktop GPUs (Vega / Intel UHD) as medium instead of high', () => {
+    const mockGl = (renderer: string) =>
+      ({
+        getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1 }),
+        getParameter: () => renderer,
+      }) as unknown as WebGL2RenderingContext;
+
+    const vega = classifyDeviceProfile(mockGl('ANGLE (AMD, AMD Radeon(TM) Vega 8 Graphics Direct3D11)'));
+    expect(vega.deviceClass).toBe('desktop-integrated');
+    expect(vega.recommendedQuality).toBe('medium');
+
+    const intel = classifyDeviceProfile(mockGl('ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11)'));
+    expect(intel.deviceClass).toBe('desktop-integrated');
+    expect(intel.recommendedQuality).toBe('medium');
+
+    const rtx = classifyDeviceProfile(mockGl('ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11)'));
+    expect(rtx.deviceClass).toBe('high-end');
+    expect(rtx.recommendedQuality).toBe('high');
   });
 });

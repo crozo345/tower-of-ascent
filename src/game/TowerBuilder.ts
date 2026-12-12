@@ -833,9 +833,10 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
       }
     }
 
-    // Update Bounce Pad pulse rings
+    // Update Bounce Pad pulse rings (skip hidden floors!)
     for (let i = 0; i < bounceRings.length; i++) {
       const br = bounceRings[i];
+      if (!br.ring.parent?.visible) continue;
       const pulse = (simTime * 1.5 + br.phase) % 1;
       br.ring.position.y = br.baseY + pulse * 0.65;
       const s = 0.85 + pulse * 0.35;
@@ -858,6 +859,9 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
     for (let i = 0; i < dynamics.length; i++) {
       const d = dynamics[i];
       const c = d.collider;
+      if (floorGroups[c.floorIndex] && !floorGroups[c.floorIndex].visible) {
+        continue;
+      }
 
       c.prevPosition.copy(c.position);
       c.prevQuaternion.copy(c.quaternion);

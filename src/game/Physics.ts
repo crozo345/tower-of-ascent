@@ -37,6 +37,18 @@ const _tmp = new THREE.Vector3();
 const _probe = new THREE.Vector3();
 const _carryLocal = new THREE.Vector3();
 const _carryNew = new THREE.Vector3();
+const _stepOut: PhysicsStepOutput = {
+  grounded: false,
+  groundCollider: null,
+  groundNormal: new THREE.Vector3(0, 1, 0),
+  hitHazard: null,
+  hitCheckpoint: null,
+  hitLadder: null,
+  hitBounce: null,
+  hitCollectible: null,
+  hitVictory: false,
+  wallHit: false,
+};
 
 // Precomputed 12-sided dodecagon inward wall normals for exact shaft containment
 const SHAFT_WALLS: { nx: number; nz: number; apothem: number }[] = [];
@@ -295,18 +307,17 @@ export function resolvePlayerCollisions(
   isJumpingUp: boolean,
   isClimbing = false
 ): PhysicsStepOutput {
-  const result: PhysicsStepOutput = {
-    grounded: false,
-    groundCollider: null,
-    groundNormal: new THREE.Vector3(0, 1, 0),
-    hitHazard: null,
-    hitCheckpoint: null,
-    hitLadder: null,
-    hitBounce: null,
-    hitCollectible: null,
-    hitVictory: false,
-    wallHit: false,
-  };
+  const result = _stepOut;
+  result.grounded = false;
+  result.groundCollider = null;
+  result.groundNormal.set(0, 1, 0);
+  result.hitHazard = null;
+  result.hitCheckpoint = null;
+  result.hitLadder = null;
+  result.hitBounce = null;
+  result.hitCollectible = null;
+  result.hitVictory = false;
+  result.wallHit = false;
 
   const playerMinY = feetPos.y - 1.5;
   const playerMaxY = feetPos.y + PLAYER_HEIGHT + 1.5;
@@ -448,6 +459,20 @@ export function resolvePlayerCollisions(
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
       if (!c.active || (c.kind !== 'solid' && c.kind !== 'bounce')) continue;
+      const approxHalfY =
+        c.shape === 'sphere'
+          ? (c.radius ?? 1)
+          : c.shape === 'cylinder'
+            ? Math.max(c.radius ?? 1, c.halfHeight ?? 1)
+            : c.halfExtents
+              ? Math.max(c.halfExtents.x, c.halfExtents.y, c.halfExtents.z)
+              : 2;
+      if (
+        c.position.y + approxHalfY < playerMinY ||
+        c.position.y - approxHalfY > playerMaxY
+      ) {
+        continue;
+      }
       const depth = testCapsuleCollider(_probe, c, _normal);
       if (depth > 0.001 && _normal.y >= 0.48) {
         const vertPen = depth / Math.max(0.48, _normal.y);

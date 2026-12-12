@@ -13,7 +13,7 @@ interface TouchControlsProps {
 
 const JOYSTICK_MAX_RADIUS = 46;
 
-export const TouchControls: React.FC<TouchControlsProps> = ({
+export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
   inputManager,
   language,
   shiftLock,
@@ -214,4 +214,4 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       </div>
     </div>
   );
-};
+});

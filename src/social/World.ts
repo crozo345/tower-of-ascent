@@ -25,7 +25,8 @@ class Visual {
     this.hand=this.carpet=this.rope=this.zapCyan=this.zapYellow=undefined;
   }
   dispose(){this.clear();if(this.label)release(this.label);if(!this.local)this.rig.dispose();}
-  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number){
+  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,localFlyingOverride?:boolean){
+    const isFlying=this.local&&localFlyingOverride!==undefined?localFlyingOverride:a.flying;
     if(!this.local){
       if(this.labelName!==a.name){
         if(this.label)release(this.label);
@@ -37,7 +38,7 @@ class Visual {
       const yaw=this.rig.root.rotation.y,delta=a.yaw-yaw;
       const facing=yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*24));
       const speed=Math.hypot(a.v[0],a.v[2]);
-      this.rig.update(dt,pos,facing,speed,a.v[1],a.ground,a.ground?pos.y:null,a.climbing,a.v[1],speed>8,false,a.flying,a.shocked??0,a.ragdoll??0);
+      this.rig.update(dt,pos,facing,speed,a.v[1],a.ground,a.ground?pos.y:null,a.climbing,a.v[1],speed>8,false,isFlying,a.shocked??0,a.ragdoll??0);
     }
     if(this.equipped!==a.equipped){this.clear();this.equipped=a.equipped;
       if(a.equipped==='carpet'){this.carpet=toolModel('carpet');this.rig.root.add(this.carpet);}
@@ -52,8 +53,8 @@ class Visual {
     if(this.hit!==a.hit){this.hit=a.hit;this.rig.triggerHurtFlash();}
     if(this.animation>0){this.rig.swingTool(1 - this.animation / 0.44);this.animation=Math.max(0,this.animation-dt);}
     if(this.carpet){
-      this.carpet.visible=a.flying;
-      if(a.flying){
+      this.carpet.visible=isFlying;
+      if(isFlying){
         const horiz=Math.hypot(a.v[0],a.v[2]);
         const vy=a.v[1];
         // Dynamic pitch: nose UP when ascending (vy > 0), nose DOWN when descending (vy < 0), sleek forward cruise horizontally!
@@ -137,9 +138,14 @@ export class World {
   private reconnectAttempts=0;
   private reconnectTimer:number|null=null;
   private pendingTeleport:{p:[number,number,number];yaw:number}|null=null;
-  private localFlying=false;
+  private pendingSummitReset=false;
+  private pendingTakeoffBoost=false;
+  public localFlying=false;
+  private localFlyingGraceUntil=0;
+  private lastLocalUse=0;
   private localAnchor:T.Vector3|null=null;
   private localAnchorPull=0;
+  private readonly localPickedCoins=new Set<string>();
   public localShocked=0;
   public localRagdoll=0;
   private pendingRagdollVel:T.Vector3|null=null;
@@ -260,17 +266,31 @@ export class World {
         return;
       }
       if(m.type==='account'){
-        this.view.account=m;const picked=new Set(m.picked);
-        for(const c of this.tower.colliders)if(c.kind==='collectible'&&c.mesh)c.mesh.visible=!picked.has(c.id);
+        this.view.account=m;
+        this.localPickedCoins.clear();
+        for(const cid of m.picked)this.localPickedCoins.add(cid);
+        for(const c of this.tower.colliders){
+          if(c.kind==='collectible'){
+            const isPicked=this.localPickedCoins.has(c.id);
+            c.collected=isPicked;
+            c.active=!isPicked;
+            if(c.mesh)c.mesh.visible=!isPicked;
+          }
+        }
       }
       if(m.type==='checkpoint'){this.tower.markCheckpointActivated(m.key,m.floor);this.fx('checkpoint');this.notice('checkpoint');}
-      if(m.type==='coin')this.fx('coin');
+      if(m.type==='coin'){
+        if(!m.key||!this.localPickedCoins.has(m.key))this.fx('coin');
+      }
       if(m.type==='note'){
         if(!['jump','land','ladder','bounce'].includes(m.message)){
           this.fx(m.message);
           this.notice(m.message);
         }
-        if(m.message==='summit')this.tower.resetCheckpoints();
+        if(m.message==='summit'){
+          this.pendingSummitReset=true;
+          this.tower.resetCheckpoints();
+        }
       }
       this.flush();
     };
@@ -279,9 +299,27 @@ export class World {
   private notice(s:string){this.view.notice=s;this.view.stamp=Date.now();}
   send(m:object){if(this.socket.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify(m));}
   use(targetId?:string){
+    const now=performance.now();
+    if(now-this.lastLocalUse<150)return;
     const f=this.view.frame;
     const item=f?.players.find(a=>a.id===f.id)?.equipped;
-    if(item)this.send(targetId?{type:'use',item,targetId}:{type:'use',item});
+    if(!item)return;
+    this.lastLocalUse=now;
+    // Instant zero-latency local Flying Carpet takeoff/landing (no 250ms server round-trip delay!)
+    if(item==='carpet'&&this.localShocked<=0&&this.localRagdoll<=0){
+      const me=f?.players.find(a=>a.id===f.id);
+      const inArena=me&&me.p[0]<-30;
+      if(!inArena){
+        this.localFlying=!this.localFlying;
+        this.localFlyingGraceUntil=now+600;
+        if(this.localFlying){
+          this.pendingTakeoffBoost=true;
+          this.fx('carpet');
+        }
+        this.flush();
+      }
+    }
+    this.send(targetId?{type:'use',item,targetId}:{type:'use',item});
   }
   get localEquipped():Item|null{
     const f=this.view.frame;
@@ -327,8 +365,12 @@ export class World {
     return bestId;
   }
   draw(dt:number,rig:CharacterMesh){const f=this.view.frame;if(!f)return;
-    for(const a of f.players){let visual=this.visuals.get(a.id);if(!visual){visual=new Visual(this.scene,a,a.id===f.id?rig:undefined);this.visuals.set(a.id,visual);}
-      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge);}
+    for(const a of f.players){
+      const isMe=a.id===f.id;
+      let visual=this.visuals.get(a.id);
+      if(!visual){visual=new Visual(this.scene,a,isMe?rig:undefined);this.visuals.set(a.id,visual);}
+      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,isMe?this.localFlying:undefined);
+    }
   }
   tick(
     dt:number,
@@ -347,12 +389,14 @@ export class World {
       this.send({type:'respawn'});
     }
 
-    // Step local 3D obstacles smoothly at client framerate (zero server jitter!)
-    this.displayTime += dt;
-    const t=this.displayTime;
-    this.tower.updateDynamic(dt,t);
-    this.stall.g.visible=p.currentFloor<2 && p.position.x > -30;
-    this.stall.tick(t);
+    if(this.pendingSummitReset){
+      this.pendingSummitReset=false;
+      p.resetRun();
+      this.localFlying=false;this.localAnchor=null;
+      this.localPickedCoins.clear();
+      this.tower.resetCheckpoints();
+      this.tower.resetCollectibles();
+    }
 
     // Apply server-triggered teleports (Slap Portal / Return Warp / Summit Reset)
     if(this.pendingTeleport){
@@ -364,13 +408,20 @@ export class World {
       this.stall.g.visible=p.position.x > -30;
     }
 
+    if(this.pendingTakeoffBoost){
+      this.pendingTakeoffBoost=false;
+      p.velocity.y=Math.max(p.velocity.y,4.2);
+      p.grounded=false;
+      p.groundCollider=null;
+    }
+
     const f=this.view.frame;
     const meAvatar=f?.players.find(pl=>pl.id===f.id);
 
     // Sync tool toggle state (Carpet / Grappling Hook) smoothly from server tool activation
     if(meAvatar){
       if(meAvatar.equipped!=='carpet')this.localFlying=false;
-      else if(meAvatar.flying!==this.localFlying)this.localFlying=meAvatar.flying;
+      else if(now>=this.localFlyingGraceUntil&&meAvatar.flying!==this.localFlying)this.localFlying=meAvatar.flying;
       if(meAvatar.anchor){
         if(!this.localAnchor){
           this.localAnchor=new T.Vector3().fromArray(meAvatar.anchor);
@@ -393,7 +444,7 @@ export class World {
 
     // =========================================================================
     // 100% LOCAL CLIENT-AUTHORITATIVE 120Hz MOVEMENT (ZERO LAG, ZERO RUBBER-BAND!)
-    // Feels 100% IDENTICAL to Local Solo Play even at 300ms ping!
+    // Steps moving platforms INSIDE the 120Hz loop — 100% identical to Local Solo Play!
     // =========================================================================
     const physStep=1/120;
     this.physicsAcc=Math.min(0.08,this.physicsAcc+dt);
@@ -406,8 +457,11 @@ export class World {
       onLadderStep:(pos)=>events.onLadderStep(pos),
       onWallBump:()=>events.onWallBump(),
       onCollectCoin:(c)=>{
-        // Keep collider visually synced; server economy handles authoritative wallet credit!
-        c.collected=false;c.active=true;
+        // Instant zero-latency visual + audio feedback; server economy credits authoritative wallet!
+        if(!this.localPickedCoins.has(c.id)){
+          this.localPickedCoins.add(c.id);
+          this.fx('coin');
+        }
       },
       onFallRespawn:(pos,reason)=>{
         this.localFlying=false;this.localAnchor=null;
@@ -421,6 +475,8 @@ export class World {
     while(this.physicsAcc>=physStep&&steps<8){
       this.physicsAcc-=physStep;
       steps++;
+      this.displayTime+=physStep;
+      this.tower.stepObstacles(this.displayTime);
       this.localShocked=Math.max(0,this.localShocked-physStep);
       this.localRagdoll=Math.max(0,this.localRagdoll-physStep);
 
@@ -506,6 +562,10 @@ export class World {
     }
 
     p.isSprinting=Math.hypot(p.velocity.x,p.velocity.z)>8;
+    // Update visual effects once per render frame (coins, sky realm, bounce rings, shop stall)
+    this.tower.updateEffects(dt,this.displayTime);
+    this.stall.g.visible=p.currentFloor<2 && p.position.x > -30;
+    this.stall.tick(this.displayTime);
 
     // Report clean local state to server at 20Hz (50ms) so other players see us smoothly!
     if(now>=this.next){

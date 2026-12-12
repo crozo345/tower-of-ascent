@@ -27,6 +27,8 @@ export class InputManager {
   private lastMouseX = 0;
   private lastMouseY = 0;
   public pointerLocked = false;
+  private pointerLockSettleUntil = 0;
+  private onlineMode = false;
 
   private canvas: HTMLCanvasElement | null = null;
   private onPauseToggle?: () => void;
@@ -58,6 +60,7 @@ export class InputManager {
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     canvas.addEventListener('mousedown', this.handleMouseDown);
     window.addEventListener('mousemove', this.handleMouseMove);
     window.addEventListener('mouseup', this.handleMouseUp);
@@ -70,6 +73,7 @@ export class InputManager {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     if (this.canvas) {
       this.canvas.removeEventListener('mousedown', this.handleMouseDown);
       this.canvas.removeEventListener('wheel', this.handleWheel);
@@ -128,6 +132,10 @@ export class InputManager {
     this.camZoomDelta += delta;
   }
 
+  public setOnlineMode(active: boolean): void {
+    this.onlineMode = active;
+  }
+
   public triggerResetCamera(): void {
     this.resetCamQueued = true;
   }
@@ -159,9 +167,11 @@ export class InputManager {
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kz += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kz -= 1;
 
-    // Q/E optional smooth camera orbit keys
-    if (this.keys.has('KeyQ')) this.camDeltaX -= 220 * dt;
-    if (this.keys.has('KeyE')) this.camDeltaX += 220 * dt;
+    // Q/E optional smooth camera orbit keys (disabled in Online mode where E triggers Tools!)
+    if (!this.onlineMode) {
+      if (this.keys.has('KeyQ')) this.camDeltaX -= 220 * dt;
+      if (this.keys.has('KeyE')) this.camDeltaX += 220 * dt;
+    }
 
     let moveX = Math.abs(this.touchMoveX) > 0.02 ? this.touchMoveX : kx;
     let moveZ = Math.abs(this.touchMoveZ) > 0.02 ? this.touchMoveZ : kz;
@@ -288,6 +298,13 @@ export class InputManager {
     this.isDraggingMouse = false;
   };
 
+  private handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.keys.clear();
+      this.isDraggingMouse = false;
+    }
+  };
+
   private handleMouseDown = (e: MouseEvent): void => {
     this.onUserInteract?.();
     if (e.button === 0 || e.button === 2) {
@@ -299,11 +316,15 @@ export class InputManager {
 
   private handleMouseMove = (e: MouseEvent): void => {
     if (this.pointerLocked) {
-      this.camDeltaX += e.movementX;
-      this.camDeltaY += e.movementY;
+      // Guard against Chromium iframe Pointer Lock single-frame movementX/Y spike glitches
+      if (performance.now() < this.pointerLockSettleUntil) return;
+      const mx = Math.max(-120, Math.min(120, e.movementX));
+      const my = Math.max(-120, Math.min(120, e.movementY));
+      this.camDeltaX += mx;
+      this.camDeltaY += my;
     } else if (this.isDraggingMouse) {
-      const dx = e.clientX - this.lastMouseX;
-      const dy = e.clientY - this.lastMouseY;
+      const dx = Math.max(-140, Math.min(140, e.clientX - this.lastMouseX));
+      const dy = Math.max(-140, Math.min(140, e.clientY - this.lastMouseY));
       this.lastMouseX = e.clientX;
       this.lastMouseY = e.clientY;
       this.camDeltaX += dx;
@@ -326,6 +347,9 @@ export class InputManager {
 
   private handlePointerLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.canvas;
+    if (this.pointerLocked) {
+      this.pointerLockSettleUntil = performance.now() + 45;
+    }
     this.onPointerLockChange?.(this.pointerLocked);
   };
 }

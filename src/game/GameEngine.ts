@@ -61,9 +61,13 @@ export class GameEngine {
   public join(url:string,name:string,publish:(state:View)=>void,request?:JoinRequest){
     this.audio.unlock();
     if(this.world){this.world.dispose();this.world=undefined;}
+    this.input.setOnlineMode(true);
     this.prepareFreshRun();this.walletCoins=0;
     this.world=new World(url,this.scene,this.tower,name,this.settings.characterId,publish,s=>{
-      if(s==='coin')this.audio.playCoin();
+      if(s==='coin'){
+        this.audio.playCoin();
+        this.particles.emitBurst(this.player.position,'#ffc61a',12,4.2,3.4,0.52,1.0,6.0);
+      }
       else if(s==='jump')this.audio.playJump();
       else if(s==='land')this.audio.playLand();
       else if(s==='ladder')this.audio.playLadderStep();
@@ -131,6 +135,7 @@ export class GameEngine {
   private menuMotionScale = 1.0;
   private menuParticleTimer = 0;
   private hudEmitTimer = 0;
+  private shadowFrameCounter = 0;
   private fpsSamples = 0;
   private fpsTimer = 0;
   private currentFps = 60;
@@ -222,12 +227,11 @@ export class GameEngine {
     let startupQuality = initialSettings.quality;
     if (
       initialSettings.autoOptimize &&
-      QUALITY_LADDER.indexOf(hwProfile.recommendedQuality) < QUALITY_LADDER.indexOf(startupQuality) &&
-      hwProfile.recommendedQuality === 'ultra-low'
+      QUALITY_LADDER.indexOf(hwProfile.recommendedQuality) < QUALITY_LADDER.indexOf(startupQuality)
     ) {
-      // Immediately protect software-rendered / ultra-budget devices on boot!
-      startupQuality = 'ultra-low';
-      this.settings.quality = 'ultra-low';
+      // Immediately match real GPU capability on boot so integrated GPUs (Vega/Intel UHD) & mobile run locked 60 FPS!
+      startupQuality = hwProfile.recommendedQuality;
+      this.settings.quality = startupQuality;
     }
     this.perfGovernor = new PerformanceGovernor(startupQuality, initialSettings.autoOptimize);
     for (const c of this.tower.colliders) {
@@ -324,27 +328,31 @@ export class GameEngine {
         this.showcaseRimLight.intensity = 2.0;
         this.tower.setPerformanceMode(false);
       } else if (next.quality === 'medium') {
-        this.renderer.setPixelRatio(Math.min(1.5, dpr));
+        this.renderer.setPixelRatio(Math.min(1.25, dpr));
         this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.autoUpdate = false;
+        this.renderer.shadowMap.needsUpdate = true;
+        this.sunLight.castShadow = true;
+        this.sunLight.shadow.mapSize.set(512, 512);
+        this.sunLight.shadow.map?.dispose();
+        this.sunLight.shadow.map = null;
+        this.scene.environment = this.cachedEnvironment;
+        this.particles.setDensityScale(0.65);
+        this.playerLight.intensity = 0.2;
+        this.showcaseRimLight.intensity = 2.8;
+        this.tower.setPerformanceMode(false);
+      } else {
+        this.renderer.setPixelRatio(Math.min(1.75, dpr));
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.autoUpdate = false;
+        this.renderer.shadowMap.needsUpdate = true;
         this.sunLight.castShadow = true;
         this.sunLight.shadow.mapSize.set(1024, 1024);
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
         this.scene.environment = this.cachedEnvironment;
-        this.particles.setDensityScale(0.75);
-        this.playerLight.intensity = 0.22;
-        this.showcaseRimLight.intensity = 3.0;
-        this.tower.setPerformanceMode(false);
-      } else {
-        this.renderer.setPixelRatio(Math.min(2, dpr));
-        this.renderer.shadowMap.enabled = true;
-        this.sunLight.castShadow = true;
-        this.sunLight.shadow.mapSize.set(2048, 2048);
-        this.sunLight.shadow.map?.dispose();
-        this.sunLight.shadow.map = null;
-        this.scene.environment = this.cachedEnvironment;
         this.particles.setDensityScale(1.0);
-        this.playerLight.intensity = 0.28;
+        this.playerLight.intensity = 0.26;
         this.showcaseRimLight.intensity = 3.2;
         this.tower.setPerformanceMode(false);
       }
@@ -375,6 +383,7 @@ export class GameEngine {
 
   public startRun(): void {
     this.audio.unlock();
+    this.input.setOnlineMode(false);
     this.prepareFreshRun();
     this.perfGovernor.resetWarmup(3.5);
     this.callbacks.onRunStarted?.();
@@ -395,7 +404,15 @@ export class GameEngine {
   }
 
   public restartRun(): void {
-    if(this.world){this.world.send({type:'restart'});this.tower.resetCheckpoints();this.resume();return;}
+    if(this.world){
+      this.world.localFlying=false;
+      this.player.resetRun();
+      this.tower.resetCheckpoints();
+      this.cameraCtrl.resetBehind(this.player.facingYaw,this.player.position);
+      this.world.send({type:'restart'});
+      this.resume();
+      return;
+    }
     this.audio.unlock();
     this.prepareFreshRun();
     this.perfGovernor.resetWarmup(3.5);
@@ -492,6 +509,7 @@ export class GameEngine {
   }
 
   public returnToMenu(): void {
+    this.input.setOnlineMode(false);
     if(this.world){this.world.dispose();this.world=undefined;this.prepareFreshRun();this.walletCoins=loadWallet().totalCoins;}
     this.shopOpenForAudio = false;
     this.audio.setMusicPaused(false);
@@ -845,7 +863,9 @@ export class GameEngine {
       const localOnlineAvatar = this.world?.view.frame?.players.find(
         (p) => p.id === this.world?.view.frame?.id
       );
-      const isRidingCarpet = localOnlineAvatar?.flying ?? false;
+      const isRidingCarpet = this.world
+        ? this.world.localFlying
+        : false;
       const localShocked = Math.max(this.world?.localShocked ?? 0, localOnlineAvatar?.shocked ?? 0);
       const localRagdoll = Math.max(this.world?.localRagdoll ?? 0, localOnlineAvatar?.ragdoll ?? 0);
 
@@ -890,9 +910,10 @@ export class GameEngine {
 
       this.world?.draw(dt,this.character);
       const py = this.player.position.y;
+      const snappedPy = Math.round(py / 1.5) * 1.5;
       const lightX = this.player.position.x < -30 ? -62 : 0;
-      this.sunLight.position.set(lightX+16, py + 32, 14);
-      this.sunLight.target.position.set(lightX, py, 0);
+      this.sunLight.position.set(lightX + 16, snappedPy + 32, 14);
+      this.sunLight.target.position.set(lightX, snappedPy, 0);
       this.sunLight.target.updateMatrixWorld();
       this.playerLight.position.set(
         this.player.position.x,
@@ -942,10 +963,19 @@ export class GameEngine {
     }
 
     this.particles.update(dt);
+    // Refresh shadow map at 30Hz (every 2nd frame) instead of every frame — halves GPU shadow cost!
+    if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
+      this.shadowFrameCounter = (this.shadowFrameCounter + 1) & 1;
+      if (this.shadowFrameCounter === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
     this.renderer.render(this.scene, this.camera);
 
+    // Throttle React HUD updates (8Hz Solo / 4Hz Online) to eliminate main-thread reconciliation spikes!
     this.hudEmitTimer += dt;
-    if (this.hudEmitTimer >= 0.05) {
+    const hudInterval = this.world ? 0.25 : 0.125;
+    if (this.hudEmitTimer >= hudInterval) {
       this.hudEmitTimer = 0;
       this.emitHud();
     }

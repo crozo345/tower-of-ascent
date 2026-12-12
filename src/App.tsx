@@ -202,6 +202,14 @@ export const App: React.FC = () => {
     }
   }, [phase, activeRoomCode, activeRoomName, activeRoomJoinable, hasSocialError]);
 
+  // Celebrate Online Summit completions with platform HappyTime!
+  useEffect(() => {
+    if (social?.notice === 'summit') {
+      adapterRef.current?.happyTime();
+      adapterRef.current?.reportGameCompletion?.(100);
+    }
+  }, [social?.notice, social?.stamp]);
+
   // If an invited or code-joined room rejects for wrong password, open RoomBrowserModal prefilled cleanly
   useEffect(() => {
     if (social?.error === 'wrong_password' && lastJoinReqRef.current?.roomCode) {
@@ -671,6 +679,40 @@ export const App: React.FC = () => {
     engineRef.current?.audio.playCue('equip');
   }, []);
 
+  const handlePause = useCallback(() => {
+    engineRef.current?.pause();
+  }, []);
+
+  const handleRespawn = useCallback(() => {
+    engineRef.current?.triggerRespawn();
+  }, []);
+
+  const handleResetCamera = useCallback(() => {
+    engineRef.current?.triggerResetCamera();
+  }, []);
+
+  const handleTogglePov = useCallback(() => {
+    engineRef.current?.toggleFirstPerson();
+  }, []);
+
+  const handleToggleShiftLock = useCallback(() => {
+    engineRef.current?.toggleShiftLock();
+  }, []);
+
+  const handleToggleMusic = useCallback(() => {
+    handleUpdateSettings({ musicEnabled: !settingsRef.current.musicEnabled });
+  }, [handleUpdateSettings]);
+
+  const handleToggleDevFly = useCallback(() => {
+    engineRef.current?.toggleDevFly();
+  }, []);
+
+  const handleOpenRooms = useCallback(() => {
+    setRoomBrowserError(null);
+    setPendingRoomCode(null);
+    setShowRoomBrowser(true);
+  }, []);
+
   const showTouchControls =
     settings.touchMode === 'on' ||
     (settings.touchMode === 'auto' && isTouchDevice);
@@ -736,17 +778,15 @@ export const App: React.FC = () => {
             toast={toast}
             showTouchControls={showTouchControls}
             musicEnabled={settings.musicEnabled}
-            onPause={() => engineRef.current?.pause()}
-            onRespawn={() => engineRef.current?.triggerRespawn()}
-            onResetCamera={() => engineRef.current?.triggerResetCamera()}
-            onTogglePov={() => engineRef.current?.toggleFirstPerson()}
-            onToggleShiftLock={() => engineRef.current?.toggleShiftLock()}
-            onToggleMusic={() =>
-              handleUpdateSettings({ musicEnabled: !settings.musicEnabled })
-            }
+            onPause={handlePause}
+            onRespawn={handleRespawn}
+            onResetCamera={handleResetCamera}
+            onTogglePov={handleTogglePov}
+            onToggleShiftLock={handleToggleShiftLock}
+            onToggleMusic={handleToggleMusic}
             onToggleFullscreen={handleToggleFullscreen}
             onToggleDevFly={
-              import.meta.env.DEV && !social ? () => engineRef.current?.toggleDevFly() : undefined
+              import.meta.env.DEV && !social ? handleToggleDevFly : undefined
             }
           />
 
@@ -762,11 +802,7 @@ export const App: React.FC = () => {
               onCopyInvite={handleCopyInviteLink}
               canWatchAd={Boolean(adapterRef.current?.supportsRewardedAds?.())}
               onWatchRewardedAd={handleWatchRewardedAd}
-              onOpenRooms={() => {
-                setRoomBrowserError(null);
-                setPendingRoomCode(null);
-                setShowRoomBrowser(true);
-              }}
+              onOpenRooms={handleOpenRooms}
             />
           )}
           {phase === 'playing' && showTouchControls && (
@@ -774,7 +810,7 @@ export const App: React.FC = () => {
               inputManager={engineRef.current?.input ?? null}
               language={settings.language}
               shiftLock={Boolean(hud.shiftLock)}
-              onToggleShiftLock={() => engineRef.current?.toggleShiftLock()}
+              onToggleShiftLock={handleToggleShiftLock}
             />
           )}
         </>

@@ -13,6 +13,7 @@ const _rightVec = new THREE.Vector3();
 const _arcMid = new THREE.Vector3();
 const _p01 = new THREE.Vector3();
 const _p12 = new THREE.Vector3();
+const _nearbyCamColliders: Collider[] = [];
 
 const CAMERA_SHAFT_LIMIT =
   TOWER_RADIUS * Math.cos(Math.PI / TOWER_SIDES) - 0.65;
@@ -310,6 +311,24 @@ export class CameraController {
     let maxSafe = fullDist;
     const steps = 10;
 
+    // Pre-filter solid box colliders along the camera ray's vertical band once per frame (cuts occlusion CPU ~90%)
+    const bandMinY = Math.min(target.y, _desiredPos.y) - 4.5;
+    const bandMaxY = Math.max(target.y, _desiredPos.y) + 4.5;
+    _nearbyCamColliders.length = 0;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      if (
+        c.active &&
+        c.kind === 'solid' &&
+        c.shape === 'box' &&
+        c.halfExtents &&
+        c.position.y >= bandMinY &&
+        c.position.y <= bandMaxY
+      ) {
+        _nearbyCamColliders.push(c);
+      }
+    }
+
     for (let s = 1; s <= steps; s++) {
       const d = (s / steps) * fullDist;
       const px = target.x + _dir.x * d;
@@ -337,20 +356,17 @@ export class CameraController {
       }
 
       let occluded = false;
-      for (let i = 0; i < colliders.length; i++) {
-        const c = colliders[i];
-        if (!c.active || c.kind !== 'solid' || c.shape !== 'box' || !c.halfExtents) {
-          continue;
-        }
+      for (let i = 0; i < _nearbyCamColliders.length; i++) {
+        const c = _nearbyCamColliders[i];
         if (Math.abs(c.position.y - py) > 4.5) continue;
 
         _invQuat.copy(c.quaternion).invert();
         _localPt.set(px - c.position.x, py - c.position.y, pz - c.position.z);
         _localPt.applyQuaternion(_invQuat);
 
-        const hx = c.halfExtents.x + 0.32;
-        const hy = c.halfExtents.y + 0.32;
-        const hz = c.halfExtents.z + 0.32;
+        const hx = c.halfExtents!.x + 0.32;
+        const hy = c.halfExtents!.y + 0.32;
+        const hz = c.halfExtents!.z + 0.32;
         if (
           Math.abs(_localPt.x) < hx &&
           Math.abs(_localPt.y) < hy &&

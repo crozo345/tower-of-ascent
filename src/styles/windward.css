@@ -59,7 +59,7 @@ button:active{scale:.96}
 .crozo-hex-btn,.crozo-hex-btn.red-rim,.crozo-hex-btn.purple-rim,.crozo-hex-btn:hover{background:var(--deck);border:2px solid #a3e4ff;box-shadow:var(--lift);border-radius:16px;clip-path:none;flex:1;min-width:0;flex-direction:row;gap:9px;justify-content:center;padding:11px 4px;font:400 clamp(14px,1.25vw,17px) var(--display);letter-spacing:.02em;color:white}
 .crozo-hex-btn svg:first-child{color:#ffe46b}
 .crozo-hex-btn::before,.crozo-hex-btn::after{display:none}
-.modal-backdrop{background:#071f49a8;backdrop-filter:blur(5px);animation:veil .17s ease-out}
+.modal-backdrop{background:#071f49c8;animation:veil .17s ease-out}
 @keyframes veil{from{opacity:0}}
 .modal-card{animation:rise .25s ease-out;scrollbar-color:#65c5ec #123869;scrollbar-width:thin}
 .modal-card h2,.modal-header h2,.loading-logo,.floor-arrival-banner strong,.victory-leaderboard h4{font-family:var(--display);font-weight:400;letter-spacing:.015em;color:white;text-shadow:0 3px #08274b;font-style:normal}

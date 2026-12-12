@@ -214,7 +214,13 @@ export class Runner {
       if(Array.isArray(m.aim))this.aim.set(clamp(m.aim[0]),clamp(m.aim[1]),clamp(m.aim[2])).normalize();
       return;
     }
-    if(m.type==='restart'){this.restart();return;}
+    if(m.type==='restart'){
+      this.restart();
+      if(this.clientAuth){
+        this.send({type:'teleport',p:this.player.position.toArray(),yaw:this.player.facingYaw});
+      }
+      return;
+    }
     if(m.type==='rename'){
       const activeNames=new Set(others.filter(o=>o!==this).map(o=>o.name.toLowerCase()));
       const res=this.economy.rename(this.id,String(m.name??''),activeNames);
@@ -244,7 +250,13 @@ export class Runner {
       if(this.economy.grantAdReward(this.id,50)){this.sync();this.note('adRewarded');}
       return;
     }
-    if(m.type==='respawn'){this.player.respawnAtCheckpoint('checkpoint','manual',this.events);return;}
+    if(m.type==='respawn'){
+      this.stop();
+      if(!this.clientAuth){
+        this.player.respawnAtCheckpoint('checkpoint','manual',this.events);
+      }
+      return;
+    }
     const item=m.item as Item;
     if(!items.includes(item))return;
     if(m.type==='buy'){
