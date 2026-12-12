@@ -7,29 +7,29 @@ import './social.css';
 const ENGLISH_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{2,15}$/;
 
 const messages:Record<string,string[]>={
-  bought:['Purchased & equipped','تم الشراء والتجهيز'],
-  declined:['Already owned or insufficient coins','الأداة مملوكة أو الرصيد غير كافٍ'],
-  closer:['Move closer','اقترب من المنصة'],
+  bought:['Equipped!','تم التجهيز!'],
+  declined:['Not enough coins','الرصيد غير كافٍ'],
+  closer:['Move closer','اقترب أكثر'],
   wait:['Recharging','جارٍ الشحن'],
-  miss:['Aim at any surface or wall within 36 m','صوّب نحو أي سطح أو جدار في نطاق ٣٦ مترًا'],
-  arena:['Only inside the Glass Slap Room','داخل غرفة الكف الزجاجية فقط'],
-  enterArena:['Entered Glass Slap Room!','دخلت غرفة الكف الزجاجية!'],
-  leaveArena:['Returned to Lobby','عدت إلى اللوبي'],
-  returnTower:['Warped back to Floor 3!','عدت إلى الطابق الثالث!'],
-  nobody:['No nearby player available','لا يوجد لاعب قريب متاح'],
-  hit:['Protected for 7 seconds','لديك حماية لمدة ٧ ثوانٍ'],
-  taserZap:['ZAP! High-voltage shock fired!','صعق كهربائي ناجح!'],
-  taserAim:['Aim crosshair at a player or tap them directly!','وجّه المؤشر نحو اللاعب أو اضغط عليه مباشرة!'],
-  taserFar:['Player is too far (max 15m)!','اللاعب بعيد جدًا (أقصى مدى ١٥ مترًا)!'],
-  shocked:['ELECTROCUTED! Frozen for 2.5s!','تكهربت! متجمد لمدة ٢.٥ ثانية!'],
-  unlockedElectric:['FREE ELECTRIC TASER UNLOCKED! Works anywhere!','تم فتح الصاعق الكهربائي مجانًا! يعمل في كل الماب!'],
-  nameChanged:['Player name updated!','تم تغيير اسمك بنجاح!'],
-  nameTaken:['That name is already taken by another player','هذا الاسم مستخدم بالفعل من لاعب آخر'],
-  nameInvalid:['English letters & numbers only (3–16 chars, starts with A-Z)','استخدم حروفًا إنجليزية وأرقامًا فقط (٣ إلى ١٦ حرفًا)'],
-  botCalled:['Test Bot summoned in front of you!','تم استدعاء البوت أمامك للتجربة!'],
-  adRewarded:['+50 Bonus Coins awarded!','تمت إضافة +٥٠ عملة إضافية!'],
-  checkpoint:['Checkpoint saved','تم حفظ التقدم'],
-  summit:['Summit! New coins unlocked','وصلت للقمة! تجددت العملات'],
+  miss:['Aim closer (36m)','صوّب أقرب (٣٦م)'],
+  arena:['Slap Zone only','بساحة الكف فقط'],
+  enterArena:['Slap Zone','ساحة الكف'],
+  leaveArena:['Lobby','اللوبي'],
+  returnTower:['Floor 3','الطابق ٣'],
+  nobody:['No player nearby','لا يوجد لاعب قريب'],
+  hit:['Protected 7s','حماية ٧ث'],
+  taserZap:['ZAP!','صعق ناجح!'],
+  taserAim:['Aim or tap player','صوّب أو المس اللاعب'],
+  taserFar:['Too far (15m max)','بعيد (١٥م)'],
+  shocked:['SHOCKED 2.5s!','مكهرب ٢.٥ث!'],
+  unlockedElectric:['Electric Taser Unlocked!','تم فتح الصاعق!'],
+  nameChanged:['Name saved!','تم حفظ الاسم!'],
+  nameTaken:['Name taken','الاسم مستخدم'],
+  nameInvalid:['3–16 English chars (A–Z, 0–9)','٣–١٦ حرفًا إنجليزيًا أو رقمًا'],
+  botCalled:['Bot summoned!','تم استدعاء البوت!'],
+  adRewarded:['+50 Coins!','+٥٠ عملة!'],
+  checkpoint:['Checkpoint saved','تم الحفظ'],
+  summit:['Summit! Coins reset','القمة! تجددت العملات'],
   fall:['Try again','حاول مجددًا'],
   hazard:['Watch out!','انتبه!'],
 };
@@ -75,16 +75,16 @@ export const SocialPanel = React.memo(function SocialPanel({
     : {hook:'Grappling Hook',slap:'Slap Tool',carpet:'Flying Carpet',taser:'Electric Taser'};
   const desc:Record<Item,string>=ar
     ? {
-        hook:'صوّب نحو أي منصة أو جدار في نطاق ٣٦ مترًا ثم اضغط E للسحب أو التحرير.',
-        slap:'اضغط E للضرب بأنيميشن احترافي في أي مكان! وادفع اللاعبين داخل غرفة الكف الزجاجية.',
-        carpet:'طيران حر بدون حد زمني! اضغط Space / ↑ للصعود و C / ↓ للنزول و E للإيقاف.',
-        taser:'مكافأة باركور السماء (الطابق ٢–٣ مجانًا)! وجّه الصاعق نحو اللاعب واضغط E، أو اضغط على اللاعب مباشرة في الهواتف لتجميده ٢.٥ ثانية.',
+        hook:'صوّب واضغط E للسحب (٣٦م).',
+        slap:'اضغط E لصفع اللاعبين بساحة الكف.',
+        carpet:'Space ↑ · C ↓ · E هبوط.',
+        taser:'صوّب + E أو المس اللاعب للتجميد (٢.٥ث).',
       }
     : {
-        hook:'Aim at any platform or wall within 36m. Press E to latch or release.',
-        slap:'Press E to swing anywhere! Launch players inside the Glass Slap Room.',
-        carpet:'Unlimited flight time! Hold Space / ↑ to climb, C / ↓ to dive, E to land.',
-        taser:'FREE Sky Parkour reward (Floor 2–3)! Aim crosshair & press E, or tap directly on a player on mobile to freeze them for 2.5s!',
+        hook:'Aim & press E to grapple (36m).',
+        slap:'Press E to slap in Slap Zone.',
+        carpet:'Space ↑ · C ↓ · E land.',
+        taser:'Aim + E or tap player to freeze (2.5s).',
       };
 
   // Sync server-authoritative unique English name to App/localStorage whenever updated
@@ -190,13 +190,13 @@ export const SocialPanel = React.memo(function SocialPanel({
           <DoorOpen size={16}/> {ar?'الغرف':'Rooms'}
         </button>}
         <button onClick={()=>setPanel('bag')}><Backpack size={18}/>{ar?'حقيبة':'Bag'}</button>
-        {showCallBot&&<button onClick={()=>world.send({type:'callBot'})} title={ar?'استدعاء البوت أمامك للتجربة':'Summon test bot in front of you'}><Bot size={16}/>{ar?'استدعاء بوت':'Call Bot'}</button>}
+        {showCallBot&&<button onClick={()=>world.send({type:'callBot'})} title={ar?'استدعاء بوت':'Call Bot'}><Bot size={15}/>{ar?'بوت':'Bot'}</button>}
         {import.meta.env.DEV&&<button onClick={()=>world.send({type:'devCoins'})} title={ar?'إضافة 500 عملة للتجربة':'Add 500 test coins'}><Coins size={16}/>+500</button>}
         {me&&(inside||atGate(me.p))&&<button onClick={()=>world.send({type:inside?'leave':'enter'})}>{inside?(ar?'عودة للوبي':'Exit arena'):(ar?'ادخل ساحة الكف':'Enter Slap Zone')}</button>}
         {f.near&&<button onClick={()=>{setConfirm(false);setPanel(f.near)}}>{ar?'متجر':'Shop'}</button>}
       </div>
       {(active==='hook'||active==='taser')&&!panel&&<div className="fp-crosshair"/>}
-      {active==='taser'&&!panel&&<div style={{position:'fixed',left:'50%',top:'calc(50% + 22px)',transform:'translateX(-50%)',pointerEvents:'none',fontSize:'0.74rem',fontWeight:700,color:'#7dd3fc',textShadow:'0 1px 4px rgba(0,0,0,0.85)',letterSpacing:'0.02em',whiteSpace:'nowrap'}}>{ar?'وجّه نحو اللاعب أو اضغط عليه مباشرة':'Aim at player or tap them directly'}</div>}
+      {active==='taser'&&!panel&&<div style={{position:'fixed',left:'50%',top:'calc(50% + 22px)',transform:'translateX(-50%)',pointerEvents:'none',fontSize:'0.72rem',fontWeight:700,color:'#7dd3fc',textShadow:'0 1px 4px rgba(0,0,0,0.85)',whiteSpace:'nowrap'}}>{ar?'صوّب + E أو المس':'Aim + E or Tap'}</div>}
       {active&&<div className="tool-use">
         {isFlying&&(['up','down'] as const).map(k=><button key={k} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);world[k]=true}} onLostPointerCapture={()=>world[k]=false}>{k==='up'?'↑':'↓'}</button>)}
         <button onClick={()=>world.use()} disabled={!inUse&&f.cooldown>0}>{inUse?(ar?'إيقاف':'Release'):name[active]} · {!inUse&&f.cooldown>0?f.cooldown.toFixed(1)+'s':'E'}{active==='carpet'&&' · ∞'}</button>
@@ -215,18 +215,13 @@ export const SocialPanel = React.memo(function SocialPanel({
           <button aria-label={ar?'إغلاق':'Close'} className="icon-close-btn" onClick={close}><X/></button>
         </div>
         {panel==='rename'?(
-          <form onSubmit={submitRename} style={{display:'grid',gap:'12px'}}>
-            <p style={{margin:0,opacity:0.86,fontSize:'0.9rem'}}>
-              {ar
-                ? 'اختر اسمًا فريدًا باللغة الإنجليزية (٣–١٦ حرفًا، يبدأ بحرف إنجليزي). لا يمكن تكرار الاسم بين لاعبين.'
-                : 'Choose a unique English name (3–16 chars, starts with A–Z). No two players can share the same name.'}
-            </p>
+          <form onSubmit={submitRename} style={{display:'grid',gap:'10px'}}>
             <input
               type="text"
               value={nameInput}
               maxLength={16}
               autoFocus
-              placeholder="Player54564"
+              placeholder="Player123"
               onChange={e=>{setNameInput(e.target.value.replace(/[^A-Za-z0-9_-]/g,''));setNameHint(null);}}
               style={{
                 padding:'10px 12px',
@@ -236,12 +231,11 @@ export const SocialPanel = React.memo(function SocialPanel({
                 color:'#f8fafc',
                 fontSize:'1rem',
                 fontWeight:600,
-                letterSpacing:'0.02em',
               }}
             />
-            {nameHint&&<p style={{margin:0,color:'#f87171',fontSize:'0.86rem',fontWeight:600}}>{nameHint}</p>}
+            {nameHint&&<p style={{margin:0,color:'#f87171',fontSize:'0.84rem',fontWeight:600}}>{nameHint}</p>}
             <button type="submit" className="btn-primary">
-              {ar?'حفظ الاسم':'Save Unique Name'}
+              {ar?'حفظ':'Save'}
             </button>
           </form>
         ):panel==='players'?f.players.map(p=><div className="record-row" key={p.id}>{p.name} {p.id===f.id?'★':''} · {(p.shocked??0)>0?'⚡ SHOCKED':p.safe?(ar?'آمن':'Safe'):(ar?'داخل الدائرة':'In arena')}</div>):<>
@@ -273,11 +267,10 @@ export const SocialPanel = React.memo(function SocialPanel({
             const label=owned
               ? (active===item?(ar?'مجهز':'Equipped'):(ar?'تجهيز':'Equip'))
               : item==='taser'
-                ? (ar?'مجاني · باركور الطابق ٢–٣':'FREE · Floor 2–3 Sky Parkour')
+                ? (ar?'مجاني · الطابق ٢–٣':'FREE · Floor 2–3')
                 : String(prices[item as ShopItem]);
             return <button key={item} className={active===item?'btn-primary':'btn-secondary'} disabled={!owned} onClick={()=>{onEquipCue?.();world.blocked=false;world.send({type:'input',paused:false});world.send({type:'equip',item});close()}}><Pic size={18}/>{name[item]} · {label}</button>;
-          })}
-          <p>{ar?'المتجر يمين البداية. باركور الصاعق المجاني في فتحة السماء بالطابق ٢–٣!':'Shop right of spawn. Secret FREE ELECTRIC sky parkour opens between Floor 2 & 3!'}</p></>}
+          })}</>}
         </>}
       </div></div>}
       {notice&&state.stamp&&Date.now()-state.stamp<2350&&<div role="status" key={state.stamp} className="hud-toast toast-info">{notice}</div>}

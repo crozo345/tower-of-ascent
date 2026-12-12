@@ -27,7 +27,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const lang = settings.language;
 
   const qualities: { value: GraphicsQuality; label: string }[] = [
-    { value: 'ultra-low', label: lang === 'ar' ? 'أقل جدًا (أقصى FPS)' : 'Ultra-Low' },
+    { value: 'ultra-low', label: lang === 'ar' ? 'أقل جدًا' : 'Ultra-Low' },
     { value: 'low', label: t(lang, 'qualityLow') },
     { value: 'medium', label: t(lang, 'qualityMedium') },
     { value: 'high', label: t(lang, 'qualityHigh') },
@@ -111,11 +111,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Smart Auto-Performance FPS Governor */}
           <div className="setting-row">
-            <label>
-              {lang === 'ar'
-                ? 'التحسين الذكي التلقائي للفريمات (Smart Auto-FPS)'
-                : 'Smart Auto-Performance (Auto FPS)'}
-            </label>
+            <label>{lang === 'ar' ? 'تحسين الفريمات تلقائيًا' : 'Auto FPS'}</label>
             <input
               type="checkbox"
               checked={settings.autoOptimize}
@@ -127,7 +123,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="setting-row">
             <label className="setting-label-icon">
               {settings.muteAll ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              <span>{lang === 'ar' ? 'الصوت الرئيسي (Master)' : 'Master Volume'}</span>
+              <span>{lang === 'ar' ? 'الصوت الرئيسي' : 'Master'}</span>
             </label>
             <div className="setting-inline">
               <input
@@ -206,7 +202,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="setting-row">
             <label className="setting-label-icon">
               <Wind size={16} />
-              <span>{lang === 'ar' ? 'الأجواء المحيطة (Ambient)' : 'Ambient Volume'}</span>
+              <span>{lang === 'ar' ? 'الأجواء' : 'Ambient'}</span>
             </label>
             <input
               type="range"

@@ -133,12 +133,14 @@ export const HUD: React.FC<HUDProps> = React.memo(({
           </div>
         </div>
 
-        {/* Center Timer + Stars + Falls + Checkpoint */}
+        {/* Center Timer (Solo) + Coins + Falls + Checkpoint */}
         <div className="hud-center-stats">
-          <div className="hud-card hud-timer-pill">
-            <Timer size={18} className="accent-cyan" />
-            <span className="mono-time">{online?(language==='ar'?'لعب حر':'FREE PLAY'):formatTimeMs(hud.elapsedMs)}</span>
-          </div>
+          {!online && (
+            <div className="hud-card hud-timer-pill">
+              <Timer size={16} className="accent-cyan" />
+              <span className="mono-time">{formatTimeMs(hud.elapsedMs)}</span>
+            </div>
+          )}
 
           <div className="hud-card hud-coins-pill" title={`${t(language, 'walletLabel')}: ${hud.walletCoins}`}>
             {hud.coinsCollected > 0 && <span className="coin-pop" key={hud.coinsCollected} aria-hidden="true">+1</span>}

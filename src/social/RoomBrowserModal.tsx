@@ -201,15 +201,13 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
         {/* Hero 1-Click Public Server Card */}
         <div className="room-quick-banner">
           <div>
-            <strong>{ar ? 'السيرفر العام التلقائي' : 'Quick Play · Public Server'}</strong>
-            <p>
-              {ar
-                ? `دخول فوري لأفضل سيرفر عام متاح (حتى ${DEFAULT_ROOM_MAX_PLAYERS} لاعبًا لكل لوبي لضمان أعلى ثبات)`
-                : `Jump straight into the best active public lobby (max ${DEFAULT_ROOM_MAX_PLAYERS} players per shard for smooth FPS)`}
-            </p>
+            <strong>{ar ? 'السيرفر العام' : 'Public Server'}</strong>
+            <span className="room-quick-meta">
+              {ar ? `حتى ${DEFAULT_ROOM_MAX_PLAYERS} لاعبًا` : `Up to ${DEFAULT_ROOM_MAX_PLAYERS} players`}
+            </span>
           </div>
           <button type="button" className="btn-primary room-quick-btn" onClick={handleQuickPublic}>
-            <Zap size={17} /> {ar ? 'دخول السيرفر العام' : 'Play Public'}
+            <Zap size={16} /> {ar ? 'دخول سريع' : 'Play Public'}
           </button>
         </div>
 
@@ -224,7 +222,7 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
               setFormHint(null);
             }}
           >
-            <Search size={15} /> {ar ? 'تصفح الغرف' : 'Browse Rooms'}
+            <Search size={14} /> {ar ? 'الغرف' : 'Browse'}
           </button>
           <button
             type="button"
@@ -234,7 +232,7 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
               setFormHint(null);
             }}
           >
-            <Plus size={15} /> {ar ? 'إنشاء غرفة' : 'Create Room'}
+            <Plus size={14} /> {ar ? 'إنشاء' : 'Create'}
           </button>
           <button
             type="button"
@@ -244,7 +242,7 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
               setFormHint(null);
             }}
           >
-            <KeyRound size={15} /> {ar ? 'دخول بالكود' : 'Join by Code'}
+            <KeyRound size={14} /> {ar ? 'كود' : 'Code'}
           </button>
         </div>
 
@@ -326,19 +324,15 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
             <div className="room-list">
               {loading && rooms.length === 0 ? (
                 <div className="room-empty">
-                  {ar ? 'جارٍ تحميل الغرف...' : 'Loading active rooms...'}
+                  {ar ? 'جارٍ التحميل...' : 'Loading...'}
                 </div>
               ) : fetchError ? (
                 <div className="room-empty">
-                  {ar
-                    ? 'تعذر تحميل قائمة الغرف الآن — يمكنك الدخول مباشرة للسيرفر العام.'
-                    : 'Could not load room list — you can still click Play Public above.'}
+                  {ar ? 'اضغط دخول سريع بالأعلى' : 'Click Play Public above'}
                 </div>
               ) : rooms.length === 0 ? (
                 <div className="room-empty">
-                  {ar
-                    ? 'لا توجد غرف مطابقة للبحث — أنشئ غرفتك الآن!'
-                    : 'No matching rooms found — create your own room!'}
+                  {ar ? 'لا توجد غرف حالياً' : 'No rooms yet'}
                 </div>
               ) : (
                 rooms.map((r) => {
@@ -397,18 +391,18 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
         {tab === 'create' && (
           <form className="room-form" onSubmit={handleCreateRoom}>
             <label>
-              <span>{ar ? 'اسم الغرفة (اختياري)' : 'Room Name (optional)'}</span>
+              <span>{ar ? 'اسم الغرفة' : 'Room Name'}</span>
               <input
                 type="text"
                 maxLength={24}
                 value={roomName}
                 onChange={(e) => setRoomName(e.target.value)}
-                placeholder={ar ? 'مثلاً: تحدي القمة مع الأصدقاء' : 'e.g. Parkour With Friends'}
+                placeholder={ar ? 'اختياري...' : 'Optional...'}
               />
             </label>
 
             <div className="room-field-group">
-              <span>{ar ? 'الحد الأقصى للاعبين في الغرفة' : 'Max Players per Room'}</span>
+              <span>{ar ? 'الحد الأقصى' : 'Max Players'}</span>
               <div className="room-preset-row">
                 {MAX_PLAYER_PRESETS.map((n) => (
                   <button
@@ -424,53 +418,50 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
             </div>
 
             <div className="room-field-group">
-              <span>{ar ? 'نوع الغرفة' : 'Room Privacy'}</span>
+              <span>{ar ? 'الخصوصية' : 'Privacy'}</span>
               <div className="room-vis-grid">
                 <button
                   type="button"
                   className={visibility === 'open' ? 'active' : ''}
                   onClick={() => setVisibility('open')}
                 >
-                  <Unlock size={16} />
+                  <Unlock size={15} />
                   <strong>{ar ? 'مفتوحة' : 'Open'}</strong>
-                  <small>{ar ? 'تظهر للجميع' : 'Listed publicly'}</small>
                 </button>
                 <button
                   type="button"
                   className={visibility === 'locked' ? 'active' : ''}
                   onClick={() => setVisibility('locked')}
                 >
-                  <Lock size={16} />
-                  <strong>{ar ? 'مغلقة بكلمة سر' : 'Locked'}</strong>
-                  <small>{ar ? 'تظهر بقفل 🔒' : 'Listed + Password'}</small>
+                  <Lock size={15} />
+                  <strong>{ar ? 'مغلقة' : 'Locked'}</strong>
                 </button>
                 <button
                   type="button"
                   className={visibility === 'private' ? 'active' : ''}
                   onClick={() => setVisibility('private')}
                 >
-                  <Shield size={16} />
-                  <strong>{ar ? 'خاصة (للأصدقاء)' : 'Private'}</strong>
-                  <small>{ar ? 'بالرابط أو الكود فقط' : 'Invite link / code only'}</small>
+                  <Shield size={15} />
+                  <strong>{ar ? 'خاصة' : 'Private'}</strong>
                 </button>
               </div>
             </div>
 
             {visibility === 'locked' && (
               <label>
-                <span>{ar ? 'كلمة سر الغرفة' : 'Room Password'}</span>
+                <span>{ar ? 'كلمة السر' : 'Password'}</span>
                 <input
                   type="password"
                   maxLength={24}
                   value={createPassword}
                   onChange={(e) => setCreatePassword(e.target.value)}
-                  placeholder={ar ? 'اكتب كلمة السر...' : 'Enter room password...'}
+                  placeholder="••••"
                 />
               </label>
             )}
 
             <button type="submit" className="btn-primary full-width">
-              <Plus size={18} /> {ar ? 'إنشاء الغرفة والدخول الآن' : 'Create & Join Room'}
+              <Plus size={17} /> {ar ? 'إنشاء ودخول' : 'Create Room'}
             </button>
           </form>
         )}
@@ -478,11 +469,6 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
         {/* TAB 3: JOIN BY CODE */}
         {tab === 'code' && (
           <form className="room-form" onSubmit={handleJoinByCode}>
-            <p className="room-code-hint">
-              {ar
-                ? 'أدخل كود الغرفة الخاصة أو المغلقة (6 أحرف مثل K7M9P2) للانضمام مباشرة مع أصدقائك.'
-                : 'Enter a Private or Locked room code (e.g. K7M9P2) to join your friends directly.'}
-            </p>
             <label>
               <span>{ar ? 'كود الغرفة' : 'Room Code'}</span>
               <input
@@ -498,17 +484,17 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
               />
             </label>
             <label>
-              <span>{ar ? 'كلمة السر (إن كانت الغرفة مقفلة)' : 'Password (if locked)'}</span>
+              <span>{ar ? 'كلمة السر (اختياري)' : 'Password (optional)'}</span>
               <input
                 type="password"
                 maxLength={24}
                 value={codePassword}
                 onChange={(e) => setCodePassword(e.target.value)}
-                placeholder={ar ? 'اختياري للغرف غير المقفلة' : 'Optional for unlocked rooms'}
+                placeholder="••••"
               />
             </label>
             <button type="submit" className="btn-primary full-width">
-              <KeyRound size={17} /> {ar ? 'انضمام للغرفة' : 'Join Room'}
+              <KeyRound size={17} /> {ar ? 'دخول' : 'Join'}
             </button>
           </form>
         )}
