@@ -14,19 +14,28 @@ import {
   atElectricPrize,
   atElectricReturn,
   ELECTRIC_DOOR_Y,
+  WS_CLOSE_CODES,
   courtX,
   courtHalf,
   type Item,
   type ShopItem,
   type Avatar,
-  type Frame,
   type XYZ,
 } from '../src/social/protocol';
 import {Economy} from './economy';
+import {GameRoom, RoomManager, type RoomManagerOptions} from './roomManager';
 
 const specs=buildAllFloorDefinitions().flatMap(f=>f.obstacles.map(o=>({...o,floorIndex:f.floorIndex})));
 const step=1/120;
-function world(){
+
+export interface ObstacleWorld {
+  shapes: Collider[];
+  advance: (t: number) => void;
+}
+
+export const nearStallSafe = nearStall;
+
+export function createObstacleWorld(): ObstacleWorld {
   const shapes:Collider[]=specs.map(s=>{
     const position=new V(...s.position),quaternion=new Quaternion().setFromEuler(new Euler(...(s.rotation??[0,0,0] as const),'YXZ'));
     return {...s,kind:s.kind??'solid',position,quaternion,prevPosition:position.clone(),prevQuaternion:quaternion.clone(),
@@ -35,7 +44,10 @@ function world(){
       ladderTopY:s.kind==='ladder'?position.y+s.size![1]/2:undefined};
   });
   const moving=shapes.flatMap((c,i)=>specs[i].motion?[{c,m:specs[i].motion!,pos:c.position.clone(),q:c.quaternion.clone()}]:[]);
+  let lastAdvancedTime = -1;
   function advance(t:number){
+    if(t === lastAdvancedTime) return;
+    lastAdvancedTime = t;
     for(const {c,m,pos,q} of moving){
       c.prevPosition.copy(c.position);c.prevQuaternion.copy(c.quaternion);
       if(m.type==='linear') c.position.fromArray(m.axis).multiplyScalar(Math.sin(t*m.speed+(m.phase??0))*m.amplitude).add(pos);
@@ -95,24 +107,43 @@ function hookTarget(origin:V,aim:V,shapes:Collider[]){
 const empty=():InputState=>({moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false});
 const clamp=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?Math.max(-1,Math.min(1,n)):0;
 export class Runner {
-  player=new PlayerController(); map=world(); input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
+  player=new PlayerController(); map:ObstacleWorld; input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
   equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=0; swing=0; hit=0; pull=0;
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; isBot=false;
   ragdoll=0; slapActive=0;
   portalCooldown=0; shiftLock=false;
+  private readonly pickedCoins=new Set<string>();
   last=performance.now(); paused=false; lastUse=0; events:PlayerEvents;
-  constructor(public id:string,public name:string,public skin:'boy'|'girl',public economy:Economy,public send:(msg:unknown)=>void,skipSync=false){
+  constructor(
+    public id:string,
+    public name:string,
+    public skin:'boy'|'girl',
+    public economy:Economy,
+    public send:(msg:unknown)=>void,
+    skipSync=false,
+    sharedWorld?:ObstacleWorld
+  ){
+    this.map=sharedWorld??createObstacleWorld();
     this.player.setInitialSpawn(new V(0,.55,2.5),Math.PI);
     if(!skipSync)this.sync();
     this.events={onJump:()=>this.note('jump'),onLand:(_,speed)=>{if(speed>4)this.note('land')},onBounce:()=>this.note('bounce'),onWallBump:()=>{},onLadderStep:()=>this.note('ladder'),
       onCheckpoint:(key,floor)=>send({type:'checkpoint',key,floor}),onFallRespawn:(_,reason)=>{this.stop();this.note(reason)},
-      onCollectCoin:c=>{if(economy.collect(id,c.id)){this.sync();send({type:'coin',key:c.id})}},
+      onCollectCoin:c=>{
+        // Immediately restore shared room collider so OTHER players in the room can still collect this coin!
+        c.collected=false;c.active=true;
+        if(!this.pickedCoins.has(c.id)&&economy.collect(id,c.id)){
+          this.pickedCoins.add(c.id);
+          this.sync();
+          send({type:'coin',key:c.id});
+        }
+      },
       onVictory:()=>{economy.finish(id);this.restart();this.note('summit')}};
   }
   note(message:string){this.send({type:'note',message});}
-  sync(){const data=this.economy.account(this.id);const taken=new Set(data.picked);
+  sync(){const data=this.economy.account(this.id);
     this.hasTaser=data.owned.includes('taser');
-    for(const c of this.map.shapes)if(c.kind==='collectible'){c.collected=taken.has(c.id);c.active=!c.collected;}
+    this.pickedCoins.clear();
+    for(const cid of data.picked)this.pickedCoins.add(cid);
     this.send({type:'account',...data});}
   stop(){this.flying=false;this.anchor=null;}
   restart(){this.stop();this.player.resetRun();this.sync();}
@@ -432,12 +463,13 @@ export class BotRunner extends Runner {
     name:string,
     skin:'boy'|'girl',
     economy:Economy,
+    sharedWorld:ObstacleWorld,
     home:V,
     patrolRadius:number,
     mode:'lobby'|'arena',
     phase=0
   ){
-    super(id,name,skin,economy,()=>{},true);
+    super(id,name,skin,economy,()=>{},true,sharedWorld);
     this.isBot=true;
     this.home=home.clone();
     this.patrolRadius=patrolRadius;
@@ -527,77 +559,135 @@ export class BotRunner extends Runner {
   }
 }
 
-export function attachRoom(server:Server,economy:Economy,options?:{bots?:boolean}){
-  const room=new WebSocketServer({server,path:'/world',maxPayload:1536,perMessageDeflate:false});
-  const clients=new Map<WebSocket,Runner>();
-  const bots:BotRunner[]=options?.bots
-    ? [
-        new BotRunner('bot-maya','Bot_Maya','girl',economy,new V(2.4,0.55,-2.5),2.6,'lobby',0),
-        new BotRunner('bot-leo','Bot_Leo','boy',economy,new V(courtX+3.5,0,0),5.2,'arena',1.7),
-      ]
-    : [];
-  const allRunners=()=>[...clients.values(),...bots];
-  room.on('connection',(ws,req)=>{
+export interface AttachedRoomServer {
+  wss: WebSocketServer;
+  manager: RoomManager;
+}
+
+export function attachRoom(
+  server:Server,
+  economy:Economy,
+  options?:{bots?:boolean} & RoomManagerOptions
+): AttachedRoomServer {
+  const wss=new WebSocketServer({server,path:'/world',maxPayload:2048,perMessageDeflate:false});
+  const manager=new RoomManager(economy,{
+    enablePublicBots:options?.bots??options?.enablePublicBots??false,
+    maxRooms:options?.maxRooms,
+    maxGlobalClients:options?.maxGlobalClients,
+    defaultPublicMaxPlayers:options?.defaultPublicMaxPlayers,
+  });
+  const socketRoom=new Map<WebSocket,GameRoom>();
+  const lastCreateByIp=new Map<string,number>();
+
+  wss.on('connection',(ws,req)=>{
     const rawOrigin=process.env.CORS_ORIGIN?.trim();
     if(rawOrigin&&rawOrigin!=='*'){
       const allowed=rawOrigin.split(',').map(s=>s.trim()).filter(Boolean);
       const incoming=req.headers.origin??'';
       if(!allowed.includes(incoming)){ws.close(1008);return;}
     }
-    if(room.clients.size>24){ws.close(1008);return;}
+    if(manager.totalClients()>=manager.maxGlobalClients){
+      ws.close(WS_CLOSE_CODES.SERVER_FULL);
+      return;
+    }
     const send=(m:unknown)=>{if(ws.readyState===WebSocket.OPEN&&ws.bufferedAmount<128000)ws.send(JSON.stringify(m));};
     let count=0,windowStart=performance.now();
     const timeout=setTimeout(()=>ws.close(),8000);
-    ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearTimeout(timeout);clients.delete(ws)});
+    ws.on('error',()=>ws.terminate());
+    ws.on('close',()=>{
+      clearTimeout(timeout);
+      const activeRoom=socketRoom.get(ws);
+      if(activeRoom){
+        activeRoom.removeClient(ws);
+        socketRoom.delete(ws);
+      }
+    });
     ws.on('message',buf=>{
       try{
         if(performance.now()-windowStart>1000){windowStart=performance.now();count=0;}
         if(++count>100)return ws.close(1008);
-        const m=JSON.parse(buf.toString());const runner=clients.get(ws);
-        if(runner){
-          if(m.type==='callBot'&&bots.length>0){
-            bots[0].summonNear(runner);
+        const m=JSON.parse(buf.toString());
+        const currentRoom=socketRoom.get(ws);
+        if(currentRoom){
+          const runner=currentRoom.clients.get(ws);
+          if(!runner)return;
+          if(m.type==='callBot'&&currentRoom.botsVisible&&currentRoom.bots.length>0){
+            currentRoom.bots[0].summonNear(runner);
             runner.note('botCalled');
             return;
           }
-          return runner.message(m,allRunners());
+          return runner.message(m,currentRoom.activeRunners());
         }
         if(m.type!=='join')return ws.close(1008);
         const identity=economy.identify(typeof m.token==='string'?m.token:undefined);
         if(!identity)return ws.close(4003);
-        if([...clients.values()].some(r=>r.id===identity.id))return ws.close(4009);
+        if(manager.hasDuplicatePlayer(identity.id))return ws.close(WS_CLOSE_CODES.DUPLICATE);
+
         const remoteAddr=req.socket.remoteAddress??'';
         const isLocalLan=['::1','127.0.0.1','::ffff:127.0.0.1'].includes(remoteAddr)||
           remoteAddr.startsWith('192.168.')||remoteAddr.startsWith('::ffff:192.168.')||
           remoteAddr.startsWith('10.')||remoteAddr.startsWith('::ffff:10.');
+
+        // Resolve target GameRoom based on join mode: 'public' | 'join' | 'create'
+        const mode=typeof m.mode==='string'?m.mode:'public';
+        let targetRoom:GameRoom|null|undefined;
+        if(mode==='create'){
+          const nowMs=Date.now();
+          const prevCreate=lastCreateByIp.get(remoteAddr)??0;
+          if(!isLocalLan&&nowMs-prevCreate<4000){
+            return ws.close(WS_CLOSE_CODES.SERVER_FULL);
+          }
+          lastCreateByIp.set(remoteAddr,nowMs);
+          targetRoom=manager.createCustomRoom({
+            name:m.roomName,
+            visibility:m.visibility,
+            maxPlayers:m.maxPlayers,
+            password:m.password,
+            hostId:identity.id,
+            hostName:typeof m.name==='string'?m.name:undefined,
+          });
+          if(!targetRoom)return ws.close(WS_CLOSE_CODES.SERVER_FULL);
+        }else if(mode==='join'&&typeof m.roomCode==='string'&&m.roomCode.trim()){
+          const found=manager.getRoom(m.roomCode);
+          if(!found)return ws.close(WS_CLOSE_CODES.ROOM_NOT_FOUND);
+          if(found.isFull)return ws.close(WS_CLOSE_CODES.ROOM_FULL);
+          if(!found.verifyPassword(m.password))return ws.close(WS_CLOSE_CODES.WRONG_PASSWORD);
+          targetRoom=found;
+        }else{
+          targetRoom=manager.findOrCreatePublicRoom();
+          if(!targetRoom)return ws.close(WS_CLOSE_CODES.SERVER_FULL);
+        }
+
         if(process.env.TOWER_LOCAL_PLAYTEST!=='0'&&process.env.NODE_ENV!=='production'&&isLocalLan)economy.grantPlaytest(identity.id);
-        clearTimeout(timeout);send({type:'welcome',token:identity.token});
-        const activeNames=new Set(allRunners().map(r=>r.name.toLowerCase()));
+        clearTimeout(timeout);
+        send({type:'welcome',token:identity.token,room:targetRoom.stateFor(identity.id)});
+        const activeNames=new Set(targetRoom.activeRunners().map(r=>r.name.toLowerCase()));
         const name=economy.ensureName(identity.id,typeof m.name==='string'?m.name:undefined,activeNames);
-        clients.set(ws,new Runner(identity.id,name,m.skin==='girl'?'girl':'boy',economy,send));
+        const runner=new Runner(identity.id,name,m.skin==='girl'?'girl':'boy',economy,send,false,targetRoom.world);
+        targetRoom.addClient(ws,runner);
+        if(targetRoom.hostId===runner.id)targetRoom.hostName=runner.name;
+        socketRoom.set(ws,targetRoom);
       }catch{ws.close(1007)}
     });
   });
+
   let time=0,last=performance.now(),acc=0,ticks=0;
   const timer=setInterval(()=>{
     const now=performance.now();acc+=Math.min(.1,(now-last)/1000);last=now;
-    while(acc>=step){acc-=step;time+=step;ticks++;
-      const runners=allRunners();
-      for(const [ws,r] of clients){try{if(now-r.last>30000)ws.terminate();else r.tick(time,runners)}catch(e){console.error(e);ws.terminate();clients.delete(ws)}}
-      if(clients.size){
-        for(const b of bots){try{b.stepAI(time,runners)}catch(e){console.error(e)}}
-      }
-      if(ticks%5||!clients.size)continue;
-      const players=allRunners().map(r=>r.avatar());
-      for(const r of clients.values())r.send({type:'frame',time,players,id:r.id,falls:r.player.falls,floor:r.player.currentFloor,cp:r.player.checkpointFloor,
-        near:nearStall(r.pos),cooldown:r.cooldown,energy:r.energy,ready:!r.paused} satisfies Frame);
+    while(acc>=step){
+      acc-=step;time+=step;ticks++;
+      const shouldBroadcast=ticks%5===0;
+      manager.tickAll(time,now,shouldBroadcast);
+      if(ticks%600===0)manager.gcEmptyRooms(Date.now());
     }
   },8);
-  // Keep WebSocket connections alive through cloud reverse proxies (ClawCloud / Traefik / Cloudflare)
+
+  // Keep WebSocket connections alive through cloud reverse proxies (Railway / Cloudflare)
   const heartbeat=setInterval(()=>{
-    for(const ws of room.clients){
+    for(const ws of wss.clients){
       if(ws.readyState===WebSocket.OPEN){try{ws.ping();}catch{}}
     }
   },25000);
-  server.on('close',()=>{clearInterval(timer);clearInterval(heartbeat);});return room;
+  server.on('close',()=>{clearInterval(timer);clearInterval(heartbeat);});
+  return {wss,manager};
 }

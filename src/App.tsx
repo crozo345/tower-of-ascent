@@ -35,7 +35,9 @@ import { LeaderboardModal } from './components/LeaderboardModal';
 import { VictoryModal } from './components/VictoryModal';
 import { MobileLandscapeOverlay } from './components/MobileLandscapeOverlay';
 import { SocialPanel } from './social/SocialPanel';
-import type {View} from './social/World';
+import { RoomBrowserModal } from './social/RoomBrowserModal';
+import type { View } from './social/World';
+import type { JoinRequest } from './social/protocol';
 
 const INITIAL_HUD: HudSnapshot = {
   phase: 'menu',
@@ -91,6 +93,14 @@ function resolveLeaderboardApiUrl(adapter: PlatformAdapter): string | null {
 
 export const App: React.FC = () => {
   const [social,setSocial]=useState<View|null>(null);
+  const [showRoomBrowser, setShowRoomBrowser] = useState(false);
+  const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
+  const [roomBrowserError, setRoomBrowserError] = useState<string | null>(null);
+  const lastJoinReqRef = useRef<JoinRequest | null>(null);
+  const [apiUrlState] = useState(() => {
+    const adapter = createPlatformAdapter();
+    return resolveLeaderboardApiUrl(adapter) ?? '';
+  });
   const [worldUrl]=useState(()=>{
     const adapter=createPlatformAdapter();
     if(!adapter.allowsExternalBackend())return '';
@@ -154,9 +164,38 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const anyModal = showSettings || showStats || showLeaderboard;
+    const anyModal = showSettings || showStats || showLeaderboard || showRoomBrowser;
     engineRef.current?.setMenuOverlayOpen(anyModal);
-  }, [showSettings, showStats, showLeaderboard]);
+    if (engineRef.current?.world) {
+      engineRef.current.world.blocked = showRoomBrowser;
+    }
+  }, [showSettings, showStats, showLeaderboard, showRoomBrowser]);
+
+  // Keep CrazyGames native Invite Button synced with active room capacity!
+  useEffect(() => {
+    const adapter = adapterRef.current;
+    if (!adapter) return;
+    const room = social?.frame?.room ?? social?.room;
+    if (phase === 'playing' && room && !social?.error && room.players < room.maxPlayers) {
+      adapter.showInviteButton?.(room.code);
+    } else {
+      adapter.hideInviteButton?.();
+    }
+  }, [phase, social?.frame?.room, social?.room, social?.error]);
+
+  // If an invited or code-joined room rejects for wrong password, open RoomBrowserModal prefilled cleanly
+  useEffect(() => {
+    if (social?.error === 'wrong_password' && lastJoinReqRef.current?.roomCode) {
+      const code = lastJoinReqRef.current.roomCode;
+      setPendingRoomCode(code);
+      setRoomBrowserError(
+        settingsRef.current.language === 'ar'
+          ? `الغرفة ${code} مغلقة بكلمة سر — أدخل كلمة السر للانضمام`
+          : `Room ${code} is password-locked — enter the password to join`
+      );
+      setShowRoomBrowser(true);
+    }
+  }, [social?.error]);
 
   const showToastNotice = useCallback(
     (text: string, tone: ToastNotice['tone']) => {
@@ -384,6 +423,28 @@ export const App: React.FC = () => {
       setLoadingStage('Ready to Ascend!');
       adapter.loadingFinished();
 
+      // CrazyGames Multiplayer Compliance:
+      // 1) Auto-join room from Invite Link (?room=CODE or CrazyGames.SDK.game.getInviteParam('roomId'))
+      // 2) Auto-create Private Lobby when CrazyGames launches in Instant Multiplayer mode!
+      const bootWorldUrl =
+        import.meta.env.VITE_WORLD_URL ||
+        (apiUrl ? apiUrl.replace(/^http/, 'ws') + '/world' : '');
+      const inviteCode = adapter.getInviteRoomId?.() ?? null;
+      const instantMp = adapter.isInstantMultiplayer?.() ?? false;
+      if (bootWorldUrl && (inviteCode || instantMp)) {
+        const req: JoinRequest = inviteCode
+          ? { mode: 'join', roomCode: inviteCode }
+          : {
+              mode: 'create',
+              visibility: 'private',
+              maxPlayers: 12,
+              roomName: `${nicknameRef.current || 'Party'}'s Lobby`,
+            };
+        lastJoinReqRef.current = req;
+        setSocial({});
+        engine.join(bootWorldUrl, nicknameRef.current, setSocial, req);
+      }
+
       window.setTimeout(() => {
         if (!cancelled) setLoadingFading(true);
       }, 180);
@@ -483,8 +544,44 @@ export const App: React.FC = () => {
     engineRef.current?.restartRun();
   }, []);
 
+  const handleJoinRoom = useCallback(
+    (req: JoinRequest) => {
+      if (!worldUrl) return;
+      if (isTouchDevice) requestMobileFullscreenLandscape();
+      lastJoinReqRef.current = req;
+      setShowRoomBrowser(false);
+      setRoomBrowserError(null);
+      setPendingRoomCode(null);
+      setSocial({});
+      engineRef.current?.join(worldUrl, nicknameRef.current, setSocial, req);
+    },
+    [worldUrl, isTouchDevice, requestMobileFullscreenLandscape]
+  );
+
+  const handleCopyInviteLink = useCallback(
+    (roomCode: string) => {
+      const adapter = adapterRef.current;
+      const link = adapter?.createInviteLink?.(roomCode) ?? roomCode;
+      try {
+        void navigator.clipboard?.writeText(link);
+      } catch {
+        // Fallback silently if clipboard permission denied
+      }
+      const isAr = settingsRef.current.language === 'ar';
+      showToastNotice(
+        isAr
+          ? `تم نسخ رابط الدعوة للغرفة ${roomCode}!`
+          : `Invite link copied for room ${roomCode}!`,
+        'success'
+      );
+    },
+    [showToastNotice]
+  );
+
   const handleMainMenu = useCallback(() => {
+    adapterRef.current?.hideInviteButton?.();
     setSocial(null);
+    setShowRoomBrowser(false);
     setVictoryStats(null);
     setShowSettings(false);
     setShowStats(false);
@@ -535,7 +632,15 @@ export const App: React.FC = () => {
           walletCoins={walletCoins}
           isTransitioning={phase === 'transitioning'}
           onStart={handlePlay}
-          onOnline={worldUrl?()=>{if(isTouchDevice)requestMobileFullscreenLandscape();setSocial({});engineRef.current?.join(worldUrl,nicknameRef.current,setSocial)}:undefined}
+          onOnline={
+            worldUrl
+              ? () => {
+                  setRoomBrowserError(null);
+                  setPendingRoomCode(null);
+                  setShowRoomBrowser(true);
+                }
+              : undefined
+          }
           onOpenSettings={() => setShowSettings(true)}
           onOpenStats={() => setShowStats(true)}
           onOpenLeaderboard={() => {
@@ -581,6 +686,12 @@ export const App: React.FC = () => {
               onShopState={handleShopAudioState}
               onEquipCue={handleEquipCue}
               onNameChange={handleChangeNickname}
+              onCopyInvite={handleCopyInviteLink}
+              onOpenRooms={() => {
+                setRoomBrowserError(null);
+                setPendingRoomCode(null);
+                setShowRoomBrowser(true);
+              }}
             />
           )}
           {phase === 'playing' && showTouchControls && (
@@ -643,6 +754,17 @@ export const App: React.FC = () => {
           onChangeNickname={handleChangeNickname}
           onUpdate={handleUpdateSettings}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showRoomBrowser && worldUrl && (
+        <RoomBrowserModal
+          apiUrl={apiUrlState || worldUrl.replace(/^ws/, 'http').replace(/\/world$/, '')}
+          ar={settings.language === 'ar'}
+          initialError={roomBrowserError}
+          initialJoinCode={pendingRoomCode}
+          onClose={() => setShowRoomBrowser(false)}
+          onJoin={handleJoinRoom}
         />
       )}
       {/* Mobile Landscape & Fullscreen Guidance Overlay */}

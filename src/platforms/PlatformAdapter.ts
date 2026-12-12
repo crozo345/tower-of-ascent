@@ -26,4 +26,11 @@ export interface PlatformAdapter {
   getUserProfile(): Promise<PlatformUserProfile>;
   allowsExternalBackend(): boolean;
   requestCommercialBreak(): Promise<void>;
+
+  // Multiplayer & Invite Link helpers (CrazyGames SDK v3 Online-with-Friends + Web URL fallback)
+  isInstantMultiplayer?(): boolean;
+  getInviteRoomId?(): string | null;
+  createInviteLink?(roomId: string): string;
+  showInviteButton?(roomId: string): void;
+  hideInviteButton?(): void;
 }

@@ -53,6 +53,45 @@ describe('Separated Platform SDK Adapters', () => {
     expect(await adapter.getUserProfile()).toEqual({ nickname: 'CrazyClimber' });
   });
 
+  it('CrazyGamesAdapter supports Online-with-Friends inviteLink, showInviteButton, isInstantMultiplayer & SDK muteAudio', async () => {
+    let muteCb: ((s: { muteAudio?: boolean }) => void) | undefined;
+    const mockSdk = {
+      init: vi.fn().mockResolvedValue(undefined),
+      game: {
+        isInstantMultiplayer: true,
+        inviteLink: vi.fn(({ roomId }: { roomId: string }) => `https://crazygames.com/game/tower-of-ascent?roomId=${roomId}`),
+        showInviteButton: vi.fn(),
+        hideInviteButton: vi.fn(),
+        getInviteParam: vi.fn((k: string) => (k === 'roomId' ? 'K7M9P2' : null)),
+        settings: { muteAudio: false },
+        addSettingsChangeListener: vi.fn((cb: (s: { muteAudio?: boolean }) => void) => {
+          muteCb = cb;
+        }),
+      },
+    };
+    (globalThis as unknown as { window: unknown }).window = {
+      CrazyGames: { SDK: mockSdk },
+      location: { href: 'https://crazygames.com/game/tower-of-ascent', search: '' },
+    };
+
+    const onMuteRequested = vi.fn();
+    const adapter = new CrazyGamesAdapter();
+    await adapter.init({ onMuteRequested });
+
+    expect(adapter.isInstantMultiplayer()).toBe(true);
+    expect(adapter.getInviteRoomId()).toBe('K7M9P2');
+    expect(adapter.createInviteLink('k7m9p2')).toBe(
+      'https://crazygames.com/game/tower-of-ascent?roomId=K7M9P2'
+    );
+    adapter.showInviteButton('K7M9P2');
+    adapter.hideInviteButton();
+    muteCb?.({ muteAudio: true });
+
+    expect(mockSdk.game.showInviteButton).toHaveBeenCalledWith({ roomId: 'K7M9P2' });
+    expect(mockSdk.game.hideInviteButton).toHaveBeenCalledTimes(1);
+    expect(onMuteRequested).toHaveBeenCalledWith(true);
+  });
+
   it('PokiAdapter fires official Poki SDK v2 events and blocks unapproved external backend calls', async () => {
     const mockPoki = {
       init: vi.fn().mockResolvedValue(undefined),

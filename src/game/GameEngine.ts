@@ -28,6 +28,7 @@ import {
   QUALITY_LADDER,
 } from './PerformanceGovernor';
 import {World,type View} from '../social/World';
+import type {JoinRequest} from '../social/protocol';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
@@ -57,8 +58,10 @@ export interface EngineCallbacks {
  */
 export class GameEngine {
   public world?:World;
-  public join(url:string,name:string,publish:(state:View)=>void){
-    this.audio.unlock();this.prepareFreshRun();this.walletCoins=0;
+  public join(url:string,name:string,publish:(state:View)=>void,request?:JoinRequest){
+    this.audio.unlock();
+    if(this.world){this.world.dispose();this.world=undefined;}
+    this.prepareFreshRun();this.walletCoins=0;
     this.world=new World(url,this.scene,this.tower,name,this.settings.characterId,publish,s=>{
       if(s==='coin')this.audio.playCoin();
       else if(s==='jump')this.audio.playJump();
@@ -89,7 +92,7 @@ export class GameEngine {
       else if(s==='summit')this.audio.playVictory();
       else if(s==='hazard')this.audio.playHazard();
       else if(s==='fall')this.audio.playFall();
-    });
+    },request);
     this.fog.density=.0024;this.cameraCtrl.resetBehind(this.player.facingYaw,this.player.position);this.setPhase('playing');
   }
   private readonly container: HTMLElement;

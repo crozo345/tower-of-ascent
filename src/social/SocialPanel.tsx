@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
-import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,Bot,X} from 'lucide-react';
-import {items,prices,arena,atGate, type Item, type ShopItem} from './protocol';
+import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,Bot,X,Share2,Check,DoorOpen,Lock,Globe} from 'lucide-react';
+import {items,prices,arena,atGate, type Item, type JoinErrorCode, type ShopItem} from './protocol';
 import type {World,View} from './World';
 import './social.css';
 
@@ -41,6 +41,8 @@ export function SocialPanel({
   onShopState,
   onEquipCue,
   onNameChange,
+  onCopyInvite,
+  onOpenRooms,
 }:{
   world:World;
   state:View;
@@ -49,12 +51,16 @@ export function SocialPanel({
   onShopState?:(open:boolean)=>void;
   onEquipCue?:()=>void;
   onNameChange?:(nextName:string)=>void;
+  onCopyInvite?:(roomCode:string)=>void;
+  onOpenRooms?:()=>void;
 }){
   const {frame:f,account,error}=state;
+  const room=f?.room??state.room;
   const [panel,setPanel]=useState<'bag'|'players'|'rename'|ShopItem>();
   const [confirm,setConfirm]=useState(false);
   const [nameInput,setNameInput]=useState('');
   const [nameHint,setNameHint]=useState<string|null>(null);
+  const [inviteCopied,setInviteCopied]=useState(false);
   const me=f?.players.find(p=>p.id===f.id), active=me?.equipped;
   const currentName=me?.name??account?.name??'';
   const name:Record<Item,string>=ar
@@ -133,16 +139,50 @@ export function SocialPanel({
   const inUse=me?.flying||me?.anchor;
   const shelf=panel==='hook'||panel==='slap'||panel==='carpet'?panel:null;
   const Icon=shelf?icons[shelf]:Backpack;
+
+  const errorText=(code:JoinErrorCode):string=>{
+    if(code==='duplicate')return ar?'حسابك متصل بالفعل في تبويب آخر':'Already connected in another tab';
+    if(code==='room_full')return ar?'هذه الغرفة ممتلئة بالكامل':'This room is full';
+    if(code==='room_not_found')return ar?'الغرفة غير موجودة أو انتهت':'Room not found or closed';
+    if(code==='wrong_password')return ar?'كلمة سر الغرفة غير صحيحة':'Incorrect room password';
+    if(code==='server_full')return ar?'السيرفر مزدحم حاليًا — حاول بعد قليل':'Server is busy — please try again shortly';
+    return ar?'انقطع الاتصال بالسيرفر':'Connection lost';
+  };
+
+  const handleInviteClick=()=>{
+    if(!room)return;
+    onCopyInvite?.(room.code);
+    setInviteCopied(true);
+    window.setTimeout(()=>setInviteCopied(false),2000);
+  };
+
+  const showCallBot = room ? (room.visibility==='public' && room.players<3) : true;
+
   return <div className="social">
-    {(!f||error)&&<div className="modal-backdrop"><div className="modal-card"><h2>{error==='duplicate'?(ar?'حسابك متصل بالفعل':'Already connected in another tab'):error?(ar?'انقطع الاتصال':'Connection lost'):(ar?'جارٍ الاتصال':'Connecting…')}</h2><button className="btn-secondary" onClick={leave}>{ar?'رجوع':'Back'}</button></div></div>}
+    {(!f||error)&&<div className="modal-backdrop"><div className="modal-card" style={{display:'grid',gap:'12px',textAlign:'center',maxWidth:'380px'}}>
+      <h2>{error?errorText(error):(ar?'جارٍ الدخول للغرفة...':'Joining room…')}</h2>
+      <div style={{display:'flex',gap:'8px',justifyContent:'center',flexWrap:'wrap'}}>
+        {error&&onOpenRooms&&<button className="btn-primary" onClick={onOpenRooms}>{ar?'تصفح الغرف':'Browse Rooms'}</button>}
+        <button className="btn-secondary" onClick={leave}>{ar?'رجوع للقائمة':'Back'}</button>
+      </div>
+    </div></div>}
     {f&&!error&&<>
       <div className="social-nav">
         <button onClick={openRename} title={ar?'تغيير اسمك الإنجليزي':'Change unique English name'}>
           <Pencil size={15}/> {currentName||'Player'}
         </button>
-        <button onClick={()=>setPanel('players')}><Users size={18}/>{f.players.length}</button>
+        {room&&<button onClick={()=>setPanel('players')} title={ar?`الغرفة: ${room.name} (${room.code})`:`Room: ${room.name} (${room.code})`}>
+          {room.hasPassword?<Lock size={14}/>:<Globe size={14}/>} {room.code} · {room.players}/{room.maxPlayers}
+        </button>}
+        {!room&&<button onClick={()=>setPanel('players')}><Users size={18}/>{f.players.length}</button>}
+        {room&&onCopyInvite&&<button className="social-invite-btn" onClick={handleInviteClick} title={ar?'نسخ رابط وكود الدعوة للأصدقاء':'Copy invite link for friends'}>
+          {inviteCopied?<Check size={15}/>:<Share2 size={15}/>} {inviteCopied?(ar?'تم النسخ!':'Copied!'):(ar?'دعوة':'Invite')}
+        </button>}
+        {onOpenRooms&&<button onClick={onOpenRooms} title={ar?'تغيير الغرفة أو إنشاء غرفة':'Switch or create room'}>
+          <DoorOpen size={16}/> {ar?'الغرف':'Rooms'}
+        </button>}
         <button onClick={()=>setPanel('bag')}><Backpack size={18}/>{ar?'حقيبة':'Bag'}</button>
-        <button onClick={()=>world.send({type:'callBot'})} title={ar?'استدعاء البوت أمامك للتجربة':'Summon test bot in front of you'}><Bot size={16}/>{ar?'استدعاء بوت':'Call Bot'}</button>
+        {showCallBot&&<button onClick={()=>world.send({type:'callBot'})} title={ar?'استدعاء البوت أمامك للتجربة':'Summon test bot in front of you'}><Bot size={16}/>{ar?'استدعاء بوت':'Call Bot'}</button>}
         {import.meta.env.DEV&&<button onClick={()=>world.send({type:'devCoins'})} title={ar?'إضافة 500 عملة للتجربة':'Add 500 test coins'}><Coins size={16}/>+500</button>}
         {me&&(inside||atGate(me.p))&&<button onClick={()=>world.send({type:inside?'leave':'enter'})}>{inside?(ar?'عودة للوبي':'Exit arena'):(ar?'ادخل ساحة الكف':'Enter Slap Zone')}</button>}
         {f.near&&<button onClick={()=>{setConfirm(false);setPanel(f.near)}}>{ar?'متجر':'Shop'}</button>}

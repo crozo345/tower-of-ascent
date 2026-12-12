@@ -22,6 +22,7 @@ function resolveCorsOrigin(req: http.IncomingMessage): string {
 }
 
 const engine = new LeaderboardEngine(loadPersistedRecords());
+let roomManagerRef: ReturnType<typeof attachRoom>['manager'] | null = null;
 
 function sendJson(
   req: http.IncomingMessage,
@@ -86,6 +87,15 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (req.method === 'GET' && pathname === '/api/rooms') {
+      const q = parsedUrl.searchParams.get('q') ?? '';
+      const filter = parsedUrl.searchParams.get('filter') ?? 'all';
+      const data = roomManagerRef
+        ? roomManagerRef.listRooms({ query: q, filter })
+        : { totalOnline: 0, activeRooms: 0, maxRoomPlayers: 12, rooms: [] };
+      return sendJson(req, res, 200, { ok: true, ...data });
+    }
+
     if (req.method === 'GET' && pathname === '/api/leaderboard') {
       const modeParam = parsedUrl.searchParams.get('mode') === 'classic' ? 'classic' : 'checkpoint';
       const limit = Number(parsedUrl.searchParams.get('limit') || 20);
@@ -145,7 +155,11 @@ const server = http.createServer(async (req, res) => {
 const directory=process.env.TOWER_DATA || resolve(homedir(),'.tower-of-ascent');
 mkdirSync(directory,{recursive:true});
 const economy=new Economy(resolve(directory,'players.sqlite'));
-attachRoom(server,economy,{bots:process.env.TOWER_BOTS!=='0'});
+const attached=attachRoom(server,economy,{
+  bots:process.env.TOWER_BOTS!=='0',
+  defaultPublicMaxPlayers:Number(process.env.TOWER_ROOM_CAP || 12),
+});
+roomManagerRef=attached.manager;
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Tower of Ascent Server] Listening on http://0.0.0.0:${PORT} (data: ${directory})`);

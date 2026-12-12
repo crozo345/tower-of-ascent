@@ -3,11 +3,11 @@ import {CharacterMesh} from '../game/CharacterMesh';
 import type {BuiltTower} from '../game/TowerBuilder';
 import type {PlayerController} from '../game/PlayerController';
 import type {InputState} from '../types/game';
-import type {Account,Avatar,Frame,Item} from './protocol';
+import type {Account,Avatar,Frame,Item,JoinErrorCode,JoinRequest,RoomState} from './protocol';
 import {plaque,release,shop,toolModel,glassCourt} from './models';
-import {arena} from './protocol';
+import {arena,WS_CLOSE_CODES} from './protocol';
 
-export type View={frame?:Frame;account?:Account;error?:string;notice?:string;stamp?:number};
+export type View={frame?:Frame;account?:Account;room?:RoomState;error?:JoinErrorCode;notice?:string;stamp?:number};
 class Visual {
   private goal=new T.Vector3();
   private handPoint=new T.Vector3();
@@ -135,21 +135,62 @@ export class World {
   private tower:BuiltTower;private publish:(v:View)=>void;private next=0;private edge=false;private stopped=false;
   private clock=0;private updateAt=0;private timeout:number;private lastUI=0;
   view:View={};down=false;up=false;blocked=false;
-  constructor(url:string,scene:T.Scene,tower:BuiltTower,name:string,skin:string,publish:(v:View)=>void,fx:(s:string)=>void){
+  constructor(
+    url:string,
+    scene:T.Scene,
+    tower:BuiltTower,
+    name:string,
+    skin:string,
+    publish:(v:View)=>void,
+    fx:(s:string)=>void,
+    request?:JoinRequest
+  ){
     this.scene=scene;this.tower=tower;this.publish=publish;scene.add(this.stall.g,this.court);
     const socket=this.socket=new WebSocket(url);const key='ascent.guest:'+url;
     this.timeout=window.setTimeout(()=>{if(!this.view.frame)socket.close();},10000);
-    socket.onopen=()=>{try{this.send({type:'join',name,skin,token:localStorage.getItem(key)})}catch{socket.close()}};
-    socket.onclose=e=>{if(!this.stopped){this.view.error=e.code===4009?'duplicate':'offline';this.flush();}};
+    socket.onopen=()=>{
+      try{
+        this.send({
+          type:'join',
+          name,
+          skin,
+          token:localStorage.getItem(key),
+          mode:request?.mode??'public',
+          roomCode:request?.roomCode,
+          password:request?.password,
+          roomName:request?.roomName,
+          visibility:request?.visibility,
+          maxPlayers:request?.maxPlayers,
+        });
+      }catch{socket.close();}
+    };
+    socket.onclose=e=>{
+      if(!this.stopped){
+        if(e.code===WS_CLOSE_CODES.DUPLICATE)this.view.error='duplicate';
+        else if(e.code===WS_CLOSE_CODES.ROOM_FULL)this.view.error='room_full';
+        else if(e.code===WS_CLOSE_CODES.ROOM_NOT_FOUND)this.view.error='room_not_found';
+        else if(e.code===WS_CLOSE_CODES.WRONG_PASSWORD)this.view.error='wrong_password';
+        else if(e.code===WS_CLOSE_CODES.SERVER_FULL)this.view.error='server_full';
+        else this.view.error='offline';
+        this.flush();
+      }
+    };
     socket.onmessage=e=>{
       if(this.stopped)return;
       const m=JSON.parse(e.data);
-      if(m.type==='welcome'){try{localStorage.setItem(key,m.token)}catch{socket.close()}return;}
+      if(m.type==='welcome'){
+        if(m.room)this.view.room=m.room;
+        try{localStorage.setItem(key,m.token)}catch{socket.close()}
+        this.flush();
+        return;
+      }
       if(m.type==='frame'){
         this.visibleIds.clear();
         for(const avatar of m.players)this.visibleIds.add(avatar.id);
         for(const [id,v] of this.visuals)if(!this.visibleIds.has(id)){v.dispose();this.visuals.delete(id);}
-        this.view.frame=m;this.clock=m.time;this.updateAt=performance.now();
+        this.view.frame=m;
+        if(m.room)this.view.room=m.room;
+        this.clock=m.time;this.updateAt=performance.now();
         if(this.updateAt-this.lastUI>95){this.flush();this.lastUI=this.updateAt;}return;
       }
       if(m.type==='account'){

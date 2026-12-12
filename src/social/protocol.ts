@@ -6,6 +6,52 @@ export const prices: Record<ShopItem, number> = { hook: 50, slap: 75, carpet: 20
 export const stallZ: Record<ShopItem, number> = { hook: -3, slap: 0, carpet: 3 };
 export type XYZ = [number, number, number];
 
+// Multi-Room & Lobby System limits (protects server CPU/RAM & matches CrazyGames Online with Friends)
+export const MIN_ROOM_PLAYERS = 2;
+export const DEFAULT_ROOM_MAX_PLAYERS = 12;
+export const MAX_ROOM_PLAYERS = 15;
+
+export type RoomVisibility = 'public' | 'open' | 'locked' | 'private';
+
+export interface RoomSummary {
+  code: string;
+  name: string;
+  visibility: RoomVisibility;
+  players: number;
+  maxPlayers: number;
+  hasPassword: boolean;
+  hostName?: string;
+}
+
+export interface RoomState extends RoomSummary {
+  isHost: boolean;
+}
+
+export interface JoinRequest {
+  mode: 'public' | 'join' | 'create';
+  roomCode?: string;
+  password?: string;
+  roomName?: string;
+  visibility?: Exclude<RoomVisibility, 'public'>;
+  maxPlayers?: number;
+}
+
+export type JoinErrorCode =
+  | 'duplicate'
+  | 'offline'
+  | 'room_full'
+  | 'room_not_found'
+  | 'wrong_password'
+  | 'server_full';
+
+export const WS_CLOSE_CODES = {
+  DUPLICATE: 4009,
+  ROOM_FULL: 4010,
+  ROOM_NOT_FOUND: 4011,
+  WRONG_PASSWORD: 4012,
+  SERVER_FULL: 4013,
+} as const;
+
 export function nearStall([x, y, z]: XYZ): ShopItem | undefined {
   return shopItems.find(
     (i) => y < 2 && Math.hypot(x - 13, z - stallZ[i]) < 2.45 && Math.abs(z - stallZ[i]) <= 1.5
@@ -84,6 +130,7 @@ export interface Frame {
   type: 'frame';
   id: string;
   players: Avatar[];
+  room?: RoomState;
   time: number;
   falls: number;
   floor: number;

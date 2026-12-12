@@ -228,3 +228,82 @@ it('slap tool requires actual glove/player contact and ragdolls victim for 2.0 s
   expect(b.avatar().ragdoll).toBe(0);
   db.db.close();
 });
+
+it('multi-room system: auto-shards public rooms, enforces room caps, passwords, private visibility, and search',async()=>{
+  const db=new Economy(':memory:'),http=createServer();
+  const {manager}=attachRoom(http,db,{bots:true,defaultPublicMaxPlayers:2});
+  http.listen(0,'127.0.0.1');await once(http,'listening');
+  const url='ws://127.0.0.1:'+(http.address() as {port:number}).port+'/world';
+
+  const connect=(joinPayload:Record<string,unknown>)=>new Promise<{ws:WebSocket;welcome?:any;closeCode?:number}>((resolve)=>{
+    const ws=new WebSocket(url);
+    ws.on('open',()=>ws.send(JSON.stringify({type:'join',...joinPayload})));
+    ws.on('message',(raw)=>{
+      const m=JSON.parse(raw.toString());
+      if(m.type==='welcome')resolve({ws,welcome:m});
+    });
+    ws.on('close',(code)=>resolve({ws,closeCode:code}));
+  });
+
+  const sockets:WebSocket[]=[];
+  try{
+    // 1. Auto-sharding Public Server when maxPlayers=2 is reached
+    const c1=await connect({mode:'public',name:'PubOne'});
+    const c2=await connect({mode:'public',name:'PubTwo'});
+    const c3=await connect({mode:'public',name:'PubThree'});
+    sockets.push(c1.ws,c2.ws,c3.ws);
+    expect(c1.welcome?.room?.code).toBe('PUB1');
+    expect(c2.welcome?.room?.code).toBe('PUB1');
+    expect(c3.welcome?.room?.code).toBe('PUB2');
+
+    // 2. Create Open, Locked (with password), and Private (unlisted) rooms
+    const cOpen=await connect({mode:'create',name:'HostOpen',roomName:'Arab Parkour',visibility:'open',maxPlayers:4});
+    const cLocked=await connect({mode:'create',name:'HostLock',roomName:'VIP Club',visibility:'locked',maxPlayers:2,password:'pass123'});
+    const cPriv=await connect({mode:'create',name:'HostPriv',roomName:'Secret Party',visibility:'private',maxPlayers:4});
+    sockets.push(cOpen.ws,cLocked.ws,cPriv.ws);
+
+    const openCode=cOpen.welcome?.room?.code as string;
+    const lockedCode=cLocked.welcome?.room?.code as string;
+    const privCode=cPriv.welcome?.room?.code as string;
+    expect(openCode).toHaveLength(6);
+    expect(lockedCode).toHaveLength(6);
+    expect(privCode).toHaveLength(6);
+
+    // 3. Room Browser listRooms() shows Public, Open, Locked — NEVER Private!
+    const allListed=manager.listRooms();
+    const codes=allListed.rooms.map(r=>r.code);
+    expect(codes).toContain('PUB1');
+    expect(codes).toContain('PUB2');
+    expect(codes).toContain(openCode);
+    expect(codes).toContain(lockedCode);
+    expect(codes).not.toContain(privCode);
+
+    // Search & filter work cleanly
+    expect(manager.listRooms({query:'Arab'}).rooms.map(r=>r.code)).toEqual([openCode]);
+    expect(manager.listRooms({filter:'locked'}).rooms.map(r=>r.code)).toEqual([lockedCode]);
+
+    // 4. Locked room rejects wrong password (4012), accepts right password, then rejects 3rd player (4010 FULL)
+    const badPwd=await connect({mode:'join',name:'WrongGuy',roomCode:lockedCode,password:'nope'});
+    expect(badPwd.closeCode).toBe(4012);
+
+    const goodPwd=await connect({mode:'join',name:'RightGuy',roomCode:lockedCode,password:'pass123'});
+    sockets.push(goodPwd.ws);
+    expect(goodPwd.welcome?.room?.code).toBe(lockedCode);
+
+    const overflow=await connect({mode:'join',name:'ExtraGuy',roomCode:lockedCode,password:'pass123'});
+    expect(overflow.closeCode).toBe(4010);
+
+    // 5. Private room IS joinable directly via its exact invite code, while unknown code gives 4011
+    const privFriend=await connect({mode:'join',name:'BestFriend',roomCode:privCode});
+    sockets.push(privFriend.ws);
+    expect(privFriend.welcome?.room?.code).toBe(privCode);
+
+    const missing=await connect({mode:'join',name:'LostGuy',roomCode:'NOPE99'});
+    expect(missing.closeCode).toBe(4011);
+  }finally{
+    for(const s of sockets)s.terminate();
+    http.close();
+    await once(http,'close');
+    db.db.close();
+  }
+});

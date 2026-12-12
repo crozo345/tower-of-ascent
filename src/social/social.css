@@ -5,5 +5,62 @@
 .social-nav button,.tool-use button{display:flex;gap:6px;align-items:center;border:2px solid #80d7ff;background:var(--deck);min-height:42px;min-width:42px;border-radius:13px;padding:6px 10px;box-shadow:var(--lift);font:400 16px var(--display);justify-content:center;touch-action:none;white-space:nowrap}
 .tool-use button{background:var(--sun);border-color:#fff0ad;color:#173867}
 .social .modal-backdrop{pointer-events:auto}.trade{display:flex;flex-direction:column;align-items:stretch;gap:13px;text-align:center;max-width:380px}.trade>svg{align-self:center;color:#ffcf46}.trade p{font-size:15px;line-height:1.5}.social button:disabled{opacity:.65;cursor:default}
-@media(max-width:1024px){.social-nav{top:108px;left:7px}.social-nav button,.tool-use button{font-size:13px;padding:5px 7px}.tool-use{bottom:24%}.social .hud-toast{bottom:34%}}
+@media(max-width:1024px){.social-nav{top:108px;left:7px;flex-wrap:wrap;max-width:calc(100vw - 14px)}.social-nav button,.tool-use button{font-size:13px;padding:5px 7px}.tool-use{bottom:24%}.social .hud-toast{bottom:34%}}
 @media(max-height:540px){.join-world{min-height:33px;font-size:15px}.crozo-hero-cluster{gap:9px}.crozo-cta-dock{gap:10px}.tool-use{bottom:12px}.social-nav{top:60px}.social .hud-toast{bottom:22%}}
+
+/* Multi-Room Browser Modal & In-Game Room Controls */
+.room-modal-backdrop{z-index:45;pointer-events:auto}
+.room-browser-card{width:min(620px,95vw);max-height:min(88vh,680px);overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:18px 20px}
+.room-title-wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.room-title-wrap h2{display:flex;align-items:center;gap:8px;margin:0;font-size:1.18rem}
+.room-online-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(34,197,94,.16);border:1px solid rgba(74,222,128,.42);color:#bbf7d0;font-size:.8rem;font-weight:700}
+.room-live-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 8px #22c55e}
+.room-quick-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,rgba(14,116,144,.38),rgba(30,58,138,.42));border:1px solid rgba(56,189,248,.48)}
+.room-quick-banner strong{display:block;font-size:.98rem;color:#e0f2fe}
+.room-quick-banner p{margin:3px 0 0;font-size:.82rem;color:#cbd5e1;line-height:1.35}
+.room-quick-btn{flex-shrink:0;white-space:nowrap}
+.room-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:rgba(15,23,42,.65);padding:4px;border-radius:12px;border:1px solid rgba(148,163,184,.22)}
+.room-tabs button{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border-radius:9px;background:transparent;color:#cbd5e1;font-size:.88rem;font-weight:700}
+.room-tabs button.active{background:linear-gradient(135deg,#0284c7,#2563eb);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.35)}
+.room-alert{padding:9px 12px;border-radius:10px;background:rgba(239,68,68,.18);border:1px solid rgba(248,113,113,.5);color:#fecaca;font-size:.86rem;font-weight:600}
+.room-tab-body{display:flex;flex-direction:column;gap:10px}
+.room-search-row{display:flex;gap:8px;align-items:center}
+.room-search-box{flex:1;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.32)}
+.room-search-box input{flex:1;background:transparent;border:none;outline:none;color:#f8fafc;padding:9px 0;font-size:.92rem}
+.room-refresh-btn{padding:9px 12px;border-radius:10px}
+.room-refresh-btn .spin{animation:room-spin 1s linear infinite}
+@keyframes room-spin{to{transform:rotate(360deg)}}
+.room-filter-pills{display:flex;gap:6px;flex-wrap:wrap}
+.room-filter-pills button{padding:5px 12px;border-radius:999px;background:rgba(30,41,59,.75);border:1px solid rgba(148,163,184,.25);color:#cbd5e1;font-size:.82rem;font-weight:700}
+.room-filter-pills button.active{background:rgba(56,189,248,.22);border-color:#38bdf8;color:#e0f2fe}
+.room-pwd-prompt{display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:12px;background:rgba(245,158,11,.12);border:1px solid rgba(251,191,36,.48)}
+.room-pwd-prompt span{display:flex;align-items:center;gap:6px;font-size:.88rem;font-weight:700;color:#fde68a}
+.room-pwd-row{display:flex;gap:8px;flex-wrap:wrap}
+.room-pwd-row input{flex:1;min-width:140px;padding:8px 11px;border-radius:9px;background:rgba(15,23,42,.9);border:1px solid rgba(251,191,36,.45);color:#fff;font-size:.9rem}
+.room-list{display:flex;flex-direction:column;gap:7px;max-height:255px;overflow-y:auto;padding-inline-end:2px}
+.room-empty{text-align:center;padding:24px 12px;color:#94a3b8;font-size:.9rem}
+.room-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(15,23,42,.74);border:1px solid rgba(148,163,184,.22)}
+.room-row-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.room-row-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.room-row-title strong{font-size:.94rem;color:#f8fafc}
+.room-row-info small{font-size:.78rem;color:#94a3b8}
+.room-code-chip{font-family:var(--font-mono);font-size:.74rem;font-weight:700;padding:2px 7px;border-radius:6px;background:rgba(56,189,248,.16);color:#7dd3fc;letter-spacing:.05em}
+.room-row-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.room-cap-pill{display:inline-flex;align-items:center;gap:4px;font-size:.82rem;font-weight:800;padding:4px 9px;border-radius:8px;background:rgba(30,41,59,.9);color:#e2e8f0}
+.room-cap-pill.is-full{background:rgba(239,68,68,.2);color:#fca5a5}
+.room-form{display:flex;flex-direction:column;gap:12px}
+.room-form label,.room-field-group{display:flex;flex-direction:column;gap:6px}
+.room-form label>span,.room-field-group>span{font-size:.84rem;font-weight:700;color:#cbd5e1}
+.room-form input{padding:10px 12px;border-radius:10px;background:rgba(15,23,42,.86);border:1px solid rgba(56,189,248,.38);color:#f8fafc;font-size:.95rem}
+.room-code-input{font-family:var(--font-mono);font-weight:800;letter-spacing:.14em;text-transform:uppercase;text-align:center;font-size:1.15rem !important}
+.room-code-hint{margin:0;font-size:.85rem;color:#cbd5e1;line-height:1.45}
+.room-preset-row{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.room-preset-row button{padding:8px 6px;border-radius:9px;background:rgba(30,41,59,.8);border:1px solid rgba(148,163,184,.28);color:#e2e8f0;font-weight:800}
+.room-preset-row button.active{background:rgba(56,189,248,.24);border-color:#38bdf8;color:#fff}
+.room-vis-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.room-vis-grid button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 8px;border-radius:11px;background:rgba(30,41,59,.78);border:1px solid rgba(148,163,184,.25);color:#cbd5e1;text-align:center}
+.room-vis-grid button strong{font-size:.84rem;color:#f8fafc}
+.room-vis-grid button small{font-size:.72rem;color:#94a3b8}
+.room-vis-grid button.active{background:rgba(56,189,248,.2);border-color:#38bdf8}
+.social-invite-btn{background:linear-gradient(135deg,#0284c7,#4f46e5) !important;border-color:#93c5fd !important;color:#fff !important}
+@media(max-width:640px){.room-quick-banner{flex-direction:column;align-items:stretch}.room-vis-grid{grid-template-columns:1fr}}

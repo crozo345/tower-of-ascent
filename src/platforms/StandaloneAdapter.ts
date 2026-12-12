@@ -30,5 +30,27 @@ export class StandaloneAdapter implements PlatformAdapter {
     return true;
   }
 
+  public isInstantMultiplayer(): boolean {
+    return false;
+  }
+
+  public getInviteRoomId(): string | null {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('room') ?? params.get('roomId');
+    return code && code.trim() ? code.trim().toUpperCase() : null;
+  }
+
+  public createInviteLink(roomId: string): string {
+    const clean = roomId.trim().toUpperCase();
+    if (typeof window === 'undefined') return clean;
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', clean);
+    return url.toString();
+  }
+
+  public showInviteButton(_roomId: string): void {}
+  public hideInviteButton(): void {}
+
   public async requestCommercialBreak(): Promise<void> {}
 }
