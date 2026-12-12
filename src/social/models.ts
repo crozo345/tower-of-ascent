@@ -452,9 +452,7 @@ export function shop() {
       roughness: 0.2,
     });
     part(lantern, new T.CylinderGeometry(0.18, 0.12, 0.08, 10), brass, 0, -0.27, 0);
-    const lLight = new T.PointLight(0xffeed0, 1.35, 11, 1.6);
-    lLight.position.set(0, -0.06, 0);
-    lantern.add(lLight);
+    // Use emissive lantern globe instead of dynamic PointLight (prevents Three.js NUM_POINT_LIGHTS shader recompile freezes!)
     g.add(lantern);
   }
 
@@ -626,15 +624,10 @@ export function glassCourt() {
       part(lamp, new T.ConeGeometry(0.55, 0.32, 12), ink, 0, 0.12, 0);
       part(lamp, new T.SphereGeometry(0.32, 14, 10), 0xfff8dc, 0, -0.14, 0, {
         emissive: 0xfde68a,
-        emissiveIntensity: 1.4,
+        emissiveIntensity: 1.55,
         roughness: 0.18,
       });
-      if (sx === sz) {
-        // Two opposite diagonal floodlights give crisp even arena illumination at low GPU cost
-        const light = new T.PointLight(0xfef3c7, 1.6, 42, 1.3);
-        light.position.set(0, -0.25, 0);
-        lamp.add(light);
-      }
+      // Emissive floodlights + studio sun/fill light illuminate the Glass Court with zero shader recompile stalls!
       g.add(lamp);
     }
   }

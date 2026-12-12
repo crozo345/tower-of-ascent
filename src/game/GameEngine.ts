@@ -314,6 +314,7 @@ export class GameEngine {
         this.renderer.shadowMap.enabled = false;
         this.sunLight.castShadow = false;
         this.scene.environment = null;
+        this.fillLight.intensity = 1.05;
         this.particles.setDensityScale(0);
         this.playerLight.intensity = 0;
         this.showcaseRimLight.intensity = 0;
@@ -322,7 +323,8 @@ export class GameEngine {
         this.renderer.setPixelRatio(Math.min(1, dpr));
         this.renderer.shadowMap.enabled = false;
         this.sunLight.castShadow = false;
-        this.scene.environment = this.cachedEnvironment;
+        this.scene.environment = null;
+        this.fillLight.intensity = 0.98;
         this.particles.setDensityScale(0.35);
         this.playerLight.intensity = 0;
         this.showcaseRimLight.intensity = 2.0;
@@ -337,6 +339,7 @@ export class GameEngine {
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
         this.scene.environment = this.cachedEnvironment;
+        this.fillLight.intensity = 0.66;
         this.particles.setDensityScale(0.65);
         this.playerLight.intensity = 0.2;
         this.showcaseRimLight.intensity = 2.8;
@@ -351,6 +354,7 @@ export class GameEngine {
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
         this.scene.environment = this.cachedEnvironment;
+        this.fillLight.intensity = 0.66;
         this.particles.setDensityScale(1.0);
         this.playerLight.intensity = 0.26;
         this.showcaseRimLight.intensity = 3.2;
@@ -708,7 +712,14 @@ export class GameEngine {
       );
 
       const rimA = this.menuOrbitTime * 0.35;
-      this.showcaseRimLight.visible = true;
+      this.showcaseRimLight.intensity =
+        this.settings.quality === 'ultra-low'
+          ? 0
+          : this.settings.quality === 'low'
+            ? 2.0
+            : this.settings.quality === 'medium'
+              ? 2.8
+              : 3.2;
       this.showcaseRimLight.position.set(
         Math.cos(rimA) * 58,
         150 + Math.sin(this.menuOrbitTime * 0.45) * 60,
@@ -776,8 +787,7 @@ export class GameEngine {
       this.renderer.render(this.scene, this.camera);
 
       if (done) {
-        this.showcaseRimLight.visible = false;
-        this.showcaseRimLight.intensity = 3.4;
+        this.showcaseRimLight.intensity = 0;
         this.fog.density = 0.0024;
         this.input.clearTransient();
         this.lastFrameTime = performance.now();
@@ -787,7 +797,7 @@ export class GameEngine {
     }
 
     if (this.phase === 'playing') {
-      this.showcaseRimLight.visible = false;
+      this.showcaseRimLight.intensity = 0;
       const frameInput = this.input.consumeFrameState(dt);
 
       if(this.world){

@@ -174,7 +174,9 @@ export class World {
     request?:JoinRequest
   ){
     this.url=url;this.playerName=name;this.playerSkin=skin;this.request=request;this.fx=fx;
-    this.scene=scene;this.tower=tower;this.publish=publish;scene.add(this.stall.g,this.court);
+    this.scene=scene;this.tower=tower;this.publish=publish;
+    this.court.visible=false;
+    scene.add(this.stall.g,this.court);
     this.connect();
   }
   private connect(){
@@ -406,6 +408,7 @@ export class World {
       p.grounded=true;p.groundCollider=null;p.isClimbing=false;p.activeLadder=null;
       this.pendingTeleport=null;
       this.stall.g.visible=p.position.x > -30;
+      this.court.visible=p.position.x < -25;
     }
 
     if(this.pendingTakeoffBoost){
@@ -565,7 +568,8 @@ export class World {
     // Update visual effects once per render frame (coins, sky realm, bounce rings, shop stall)
     this.tower.updateEffects(dt,this.displayTime);
     this.stall.g.visible=p.currentFloor<2 && p.position.x > -30;
-    this.stall.tick(this.displayTime);
+    this.court.visible=p.position.x < -25;
+    if(this.stall.g.visible)this.stall.tick(this.displayTime);
 
     // Report clean local state to server at 20Hz (50ms) so other players see us smoothly!
     if(now>=this.next){

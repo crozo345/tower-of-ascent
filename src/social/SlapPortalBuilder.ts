@@ -390,21 +390,17 @@ export function buildSlapZonePortal(
   }
   addMesh(new T.BoxGeometry(3.96, 0.09, 0.16), glassEdgeMat, 0, 3.48, 0);
 
-  // Soft balanced violet-sky portal accent light emanating inside the glass arch
-  const portalLight = new T.PointLight(0xc084fc, 1.35, 11, 1.6);
-  portalLight.position.set(0, 2.2, 0.85);
-  group.add(portalLight);
+  // Emissive LED purple & cyan portal strips illuminate the doorway with zero dynamic PointLight shader recompile stalls!
 
   return {
     group,
     tick(t: number) {
       // Subtle living LED & glass shimmer + lively hand micro-wave
       const pulse = 0.5 + 0.5 * Math.sin(t * 2.8);
-      ledPurpleMat.emissiveIntensity = 1.25 + pulse * 0.55;
+      ledPurpleMat.emissiveIntensity = 1.35 + pulse * 0.65;
       glassMat.opacity = 0.26 + pulse * 0.09;
       glassPane.scale.y = 0.995 + pulse * 0.005;
       handGroup.rotation.z = -0.14 + Math.sin(t * 3.4) * 0.09;
-      portalLight.intensity = 1.15 + pulse * 0.35;
     },
   };
 }

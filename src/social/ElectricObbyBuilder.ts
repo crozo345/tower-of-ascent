@@ -406,9 +406,7 @@ export function buildElectricObbyVisuals(): ElectricObbyHandle {
     );
   }
 
-  const gateLight = new T.PointLight(0x38e8ff, 1.8, 18, 1.4);
-  gateLight.position.set(0, 3.4, 1.2);
-  gate.add(gateLight);
+  // Emissive cyan/yellow lightning arcs illuminate the gate without dynamic PointLight shader recompile stalls!
 
   // =========================================================================
   // 3. AERIAL SKY CORRIDOR — HOVER THRUSTER PODS, SKY PYLONS & GIANT ENERGY RING!
@@ -581,9 +579,7 @@ export function buildElectricObbyVisuals(): ElectricObbyHandle {
   spinningRings.push({ mesh: prizeArcRingA, ax: 1.9, ay: 1.4, az: 0.6 });
   spinningRings.push({ mesh: prizeArcRingB, ax: -1.3, ay: 2.1, az: -0.9 });
 
-  const prizeLight = new T.PointLight(0x38e8ff, 2.0, 16, 1.4);
-  prizeLight.position.set(0, 2.0, 0);
-  prizeGroup.add(prizeLight);
+  // Emissive spinning energy rings illuminate the Taser prize with zero PointLight shader recompile stalls!
 
   // Floating Crisp Static "CLAIM FREE ELECTRIC TASER" Sign above pedestal
   const claimTex = track(
@@ -681,8 +677,6 @@ export function buildElectricObbyVisuals(): ElectricObbyHandle {
       // Floating spinning Free Electric Taser prize
       taserDisplay.position.y = 1.74 + Math.sin(t * 2.6) * 0.16;
       taserDisplay.rotation.y = t * 1.5;
-      gateLight.intensity = 1.45 + Math.sin(t * 15) * 0.4;
-      prizeLight.intensity = 1.75 + Math.sin(t * 11) * 0.35;
     },
     dispose() {
       disposables.forEach((d) => d.dispose());
