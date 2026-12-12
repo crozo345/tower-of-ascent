@@ -774,7 +774,7 @@ export class GameEngine {
 
       if(this.world){
         const wasOutside = this.player.position.x < -30;
-        this.world.tick(dt,this.player,frameInput,this.cameraCtrl.yaw,this.camera,this.cameraCtrl.shiftLock);
+        this.world.tick(dt,this.player,frameInput,this.cameraCtrl.yaw,this.camera,this.cameraCtrl.shiftLock,this.playerEvents);
         const outside = this.player.position.x < -30;
         if(wasOutside!==outside)this.cameraCtrl.resetBehind(outside?-Math.PI/2:Math.PI/2,this.player.position);
         this.walletCoins=this.world.view.account?.coins??0;
@@ -846,8 +846,8 @@ export class GameEngine {
         (p) => p.id === this.world?.view.frame?.id
       );
       const isRidingCarpet = localOnlineAvatar?.flying ?? false;
-      const localShocked = localOnlineAvatar?.shocked ?? 0;
-      const localRagdoll = localOnlineAvatar?.ragdoll ?? 0;
+      const localShocked = Math.max(this.world?.localShocked ?? 0, localOnlineAvatar?.shocked ?? 0);
+      const localRagdoll = Math.max(this.world?.localRagdoll ?? 0, localOnlineAvatar?.ragdoll ?? 0);
 
       const horizSpeed = Math.hypot(this.player.velocity.x, this.player.velocity.z);
       // Natural walking & running footsteps synced to real player ground stride!
