@@ -68,6 +68,12 @@ function detectTouchDevice(): boolean {
 
 function resolveLeaderboardApiUrl(adapter: PlatformAdapter): string | null {
   if (!adapter.allowsExternalBackend()) return null;
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('server')?.trim();
+    if (param && /^https?:\/\/[a-zA-Z0-9._:-]+$/.test(param)) {
+      return param.replace(/\/$/, '');
+    }
+  }
   const envUrl = (
     import.meta.env.VITE_LEADERBOARD_API_URL ||
     import.meta.env.VITE_POKI_APPROVED_API_URL ||
