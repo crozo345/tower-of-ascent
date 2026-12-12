@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-crazygames
+dist-poki
+public
+.git
+.env
+.env.*
+*.log
+server/data
+*.sqlite
+*.sqlite-*

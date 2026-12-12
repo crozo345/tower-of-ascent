@@ -1,0 +1,651 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { GameEngine } from './game/GameEngine';
+import type {
+  GameMode,
+  GamePhase,
+  GameSettings,
+  HudSnapshot,
+  LeaderboardEntry,
+  LeaderboardSourceStatus,
+  LifetimeStats,
+  RunStats,
+  ToastNotice,
+} from './types/game';
+import {
+  loadLeaderboard,
+  loadLifetimeStats,
+  loadPlayerNickname,
+  loadSettings,
+  loadWallet,
+  savePlayerNickname,
+  saveSettings,
+  updateLifetimeStats,
+} from './storage/persistence';
+import { t } from './i18n/translations';
+import { createPlatformAdapter, type PlatformAdapter } from './platforms';
+import { LeaderboardService } from './services/LeaderboardService';
+import { LoadingScreen } from './components/LoadingScreen';
+import { StartScreen } from './components/StartScreen';
+import { HUD } from './components/HUD';
+import { TouchControls } from './components/TouchControls';
+import { PauseModal } from './components/PauseModal';
+import { SettingsModal } from './components/SettingsModal';
+import { StatsModal } from './components/StatsModal';
+import { LeaderboardModal } from './components/LeaderboardModal';
+import { VictoryModal } from './components/VictoryModal';
+import { MobileLandscapeOverlay } from './components/MobileLandscapeOverlay';
+import { SocialPanel } from './social/SocialPanel';
+import type {View} from './social/World';
+
+const INITIAL_HUD: HudSnapshot = {
+  phase: 'menu',
+  elapsedMs: 0,
+  falls: 0,
+  coinsCollected: 0,
+  totalCoinsInTower: 60,
+  walletCoins: 0,
+  currentFloor: 0,
+  highestFloor: 0,
+  checkpointFloor: 0,
+  altitudeProgress: 0,
+  fps: 60,
+  isSprinting: false,
+  isGrounded: true,
+  isClimbing: false,
+  isFirstPerson: false,
+  pointerLocked: false,
+  webglLost: false,
+};
+
+function detectTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia('(pointer: coarse)').matches
+  );
+}
+
+function resolveLeaderboardApiUrl(adapter: PlatformAdapter): string | null {
+  if (!adapter.allowsExternalBackend()) return null;
+  const envUrl = (
+    import.meta.env.VITE_LEADERBOARD_API_URL ||
+    import.meta.env.VITE_POKI_APPROVED_API_URL ||
+    ''
+  )
+    .toString()
+    .trim();
+  if (envUrl) return envUrl.replace(/\/$/, '');
+  // In local development, connect automatically to local leaderboard server if running
+  if (import.meta.env.DEV) {
+    return `${location.protocol}//${location.hostname}:8787`;
+  }
+  return null;
+}
+
+export const App: React.FC = () => {
+  const [social,setSocial]=useState<View|null>(null);
+  const [worldUrl]=useState(()=>{
+    const adapter=createPlatformAdapter();
+    if(!adapter.allowsExternalBackend())return '';
+    const api=resolveLeaderboardApiUrl(adapter);
+    return import.meta.env.VITE_WORLD_URL || (api ? api.replace(/^http/,'ws')+'/world' : '');
+  });
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+  const adapterRef = useRef<PlatformAdapter | null>(null);
+  const lbServiceRef = useRef<LeaderboardService | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const toastCounterRef = useRef(0);
+
+  const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  const [nickname, setNickname] = useState<string>(() => loadPlayerNickname());
+  const nicknameRef = useRef(nickname);
+  nicknameRef.current = nickname;
+
+  const [walletCoins, setWalletCoins] = useState<number>(() => loadWallet().totalCoins);
+  const [phase, setPhase] = useState<GamePhase>('menu');
+  const [hud, setHud] = useState<HudSnapshot>(() => ({
+    ...INITIAL_HUD,
+    walletCoins: loadWallet().totalCoins,
+  }));
+
+  // Staged Pre-Launch Loading Screen state
+  const [loadingVisible, setLoadingVisible] = useState(true);
+  const [loadingFading, setLoadingFading] = useState(false);
+  const [loadingProgress, setLoadingProgress] = useState(14);
+  const [loadingStage, setLoadingStage] = useState('Initializing WebGL Renderer...');
+
+  const [showSettings, setShowSettings] = useState(false);
+  const [showStats, setShowStats] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [victoryStats, setVictoryStats] = useState<RunStats | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
+    loadLeaderboard()
+  );
+  const [leaderboardStatus, setLeaderboardStatus] =
+    useState<LeaderboardSourceStatus>('loading');
+  const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(() =>
+    loadLifetimeStats()
+  );
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() =>
+    detectTouchDevice()
+  );
+
+  useEffect(() => {
+    document.documentElement.lang = settings.language;
+    document.documentElement.dir = settings.language === 'ar' ? 'rtl' : 'ltr';
+  }, [settings.language]);
+
+  useEffect(() => {
+    const updateTouch = () => setIsTouchDevice(detectTouchDevice());
+    window.addEventListener('resize', updateTouch);
+    return () => window.removeEventListener('resize', updateTouch);
+  }, []);
+
+  useEffect(() => {
+    const anyModal = showSettings || showStats || showLeaderboard;
+    engineRef.current?.setMenuOverlayOpen(anyModal);
+  }, [showSettings, showStats, showLeaderboard]);
+
+  const showToastNotice = useCallback(
+    (text: string, tone: ToastNotice['tone']) => {
+      if (toastTimerRef.current !== null) {
+        clearTimeout(toastTimerRef.current);
+      }
+      const id = ++toastCounterRef.current;
+      setToast({ id, text, tone });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+      }, 2400);
+    },
+    []
+  );
+
+  const refreshLeaderboard = useCallback(async (mode: GameMode) => {
+    const service = lbServiceRef.current;
+    if (!service) return;
+    const res = await service.fetchLeaderboard(mode, 25);
+    setLeaderboard(res.entries);
+    setLeaderboardStatus(res.status);
+    engineRef.current?.updateHallOfFame(res.top3, res.status);
+  }, []);
+
+  // Boot Three.js Engine, Platform SDK Adapter & Global Leaderboard Sync
+  useEffect(() => {
+    const el = mountRef.current;
+    if (!el) return;
+
+    let cancelled = false;
+    const adapter = createPlatformAdapter();
+    adapterRef.current = adapter;
+    adapter.loadingStart();
+
+    const apiUrl = resolveLeaderboardApiUrl(adapter);
+    const lbService = new LeaderboardService(apiUrl, adapter.allowsExternalBackend());
+    lbServiceRef.current = lbService;
+
+    setLoadingProgress(38);
+    setLoadingStage('Constructing 10-Floor 3D Tower & PBR Materials...');
+
+    const engine = new GameEngine(el, settingsRef.current, {
+      onHudUpdate: (snapshot) => setHud(snapshot),
+      onPhaseChange: (nextPhase) => {
+        setPhase(nextPhase);
+        if (nextPhase === 'playing') {
+          adapter.gameplayStart();
+        } else if (nextPhase === 'paused' || nextPhase === 'menu' || nextPhase === 'victory') {
+          adapter.gameplayStop();
+        }
+      },
+      onRunStarted: () => {
+        setLifetimeStats(
+          updateLifetimeStats((prev) => ({
+            ...prev,
+            runsStarted: prev.runsStarted + 1,
+          }))
+        );
+        void lbService.startRunSession({
+          nickname: nicknameRef.current,
+          mode: settingsRef.current.gameMode,
+          characterId: settingsRef.current.characterId,
+          skinId: settingsRef.current.skinId,
+        });
+      },
+      onFallRecorded: () => {
+        setLifetimeStats(
+          updateLifetimeStats((prev) => ({
+            ...prev,
+            totalFalls: prev.totalFalls + 1,
+          }))
+        );
+      },
+      onFloorReached: (floor) => {
+        engineRef.current?.audio.playCue('floor');
+        setLifetimeStats(
+          updateLifetimeStats((prev) => ({
+            ...prev,
+            highestFloorReached: Math.max(prev.highestFloorReached, floor),
+          }))
+        );
+        void lbService.reportFloorReached(floor);
+      },
+      onCoinCollected: (_runCoins, totalWallet) => {
+        setWalletCoins(totalWallet);
+      },
+      onAutoQualityChange: (nextQuality, reason, measuredFps) => {
+        setSettings((prev) => {
+          if (prev.quality === nextQuality) return prev;
+          const updated = { ...prev, quality: nextQuality };
+          saveSettings(updated);
+          return updated;
+        });
+        const lang = settingsRef.current.language;
+        const qLabel =
+          nextQuality === 'ultra-low'
+            ? lang === 'ar'
+              ? 'أقل درجة (أقصى فريمات)'
+              : 'Ultra-Low (Max FPS)'
+            : nextQuality === 'low'
+              ? lang === 'ar'
+                ? 'منخفضة'
+                : 'Low'
+              : nextQuality === 'medium'
+                ? lang === 'ar'
+                  ? 'متوسطة'
+                  : 'Medium'
+                : lang === 'ar'
+                  ? 'عالية'
+                  : 'High';
+        const msg =
+          reason === 'recovered'
+            ? lang === 'ar'
+              ? `⚡ التحسين الذكي: تم رفع الرسوميات إلى ${qLabel} (${measuredFps} FPS)`
+              : `⚡ Smart Boost: Upgraded graphics to ${qLabel} (${measuredFps} FPS)`
+            : lang === 'ar'
+              ? `⚡ التحسين الذكي: تم خفض الرسوميات إلى ${qLabel} لرفع الفريمات`
+              : `⚡ Smart Boost: Lowered graphics to ${qLabel} for smoother FPS`;
+        showToastNotice(msg, 'info');
+      },
+      onToast: (type, floorIndex) => {
+        const lang = settingsRef.current.language;
+        if (type === 'fall') {
+          showToastNotice(t(lang, 'toastFell'), 'warning');
+        } else if (type === 'hazard') {
+          showToastNotice(t(lang, 'toastHazard'), 'danger');
+        } else if (type === 'checkpoint') {
+          showToastNotice(
+            `${t(lang, 'toastCheckpoint')} ${floorIndex ?? ''}`,
+            'success'
+          );
+        } else if (type === 'respawn') {
+          showToastNotice(t(lang, 'toastRespawned'), 'info');
+        }
+      },
+      onVictory: (stats) => {
+        adapter.happyTime();
+        const victoryTriggeredAt = performance.now();
+
+        // If Temporary Developer Fly Mode was used in DEV, skip Global Leaderboard submission!
+        if (import.meta.env.DEV && stats.usedDevFly) {
+          const remainingDelay = Math.max(0, 900 - (performance.now() - victoryTriggeredAt));
+          window.setTimeout(() => {
+            if (cancelled) return;
+            setVictoryStats({
+              ...stats,
+              isNewBest: false,
+              globalRank: null,
+            });
+          }, remainingDelay);
+          return;
+        }
+
+        void lbService
+          .submitCompletion({
+            nickname: nicknameRef.current,
+            elapsedMs: stats.elapsedMs,
+            falls: stats.falls,
+            coins: stats.coinsCollected,
+            mode: stats.mode,
+            characterId: settingsRef.current.characterId,
+            skinId: settingsRef.current.skinId,
+          })
+          .then((res) => {
+            if (cancelled) return;
+            setLeaderboard(res.entries);
+            setLeaderboardStatus(res.status);
+            engine.updateHallOfFame(res.entries.slice(0, 3), res.status);
+            setLifetimeStats(
+              updateLifetimeStats((prev) => ({
+                ...prev,
+                runsCompleted: prev.runsCompleted + 1,
+                highestFloorReached: 10,
+                bestTimeMs:
+                  prev.bestTimeMs === null
+                    ? stats.elapsedMs
+                    : Math.min(prev.bestTimeMs, stats.elapsedMs),
+              }))
+            );
+            // Allow ~900ms to enjoy the 3D Victory Celebration & Finish Gate before revealing modal
+            const remainingDelay = Math.max(0, 900 - (performance.now() - victoryTriggeredAt));
+            window.setTimeout(() => {
+              if (cancelled) return;
+              setVictoryStats({
+                ...stats,
+                isNewBest: res.isNewBest,
+                globalRank: res.globalRank,
+              });
+            }, remainingDelay);
+          });
+      },
+    });
+
+    engineRef.current = engine;
+
+    // Complete async SDK init + Leaderboard fetch cleanly with bounded loading screen
+    void (async () => {
+      setLoadingProgress(74);
+      setLoadingStage('Connecting Platform SDK & Hall of Fame...');
+
+      await adapter.init({
+        onMuteRequested: (muted) => {
+          const cur = settingsRef.current;
+          engine.audio.configure(
+            !muted && cur.sfxEnabled,
+            cur.sfxVolume,
+            !muted && cur.musicEnabled,
+            cur.musicVolume
+          );
+        },
+      });
+
+      const profile = await adapter.getUserProfile();
+      if (!cancelled && profile.nickname) {
+        const clean = savePlayerNickname(profile.nickname);
+        setNickname(clean);
+      }
+
+      if (!cancelled) {
+        await refreshLeaderboard(settingsRef.current.gameMode);
+      }
+
+      if (cancelled) return;
+      setLoadingProgress(100);
+      setLoadingStage('Ready to Ascend!');
+      adapter.loadingFinished();
+
+      window.setTimeout(() => {
+        if (!cancelled) setLoadingFading(true);
+      }, 180);
+      window.setTimeout(() => {
+        if (!cancelled) setLoadingVisible(false);
+      }, 560);
+    })();
+
+    return () => {
+      cancelled = true;
+      adapter.gameplayStop();
+      engine.dispose();
+      engineRef.current = null;
+      if (toastTimerRef.current !== null) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, [showToastNotice, refreshLeaderboard]);
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<GameSettings>) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        saveSettings(next);
+        engineRef.current?.applySettings(next);
+        if (patch.gameMode && patch.gameMode !== prev.gameMode) {
+          void refreshLeaderboard(patch.gameMode);
+        }
+        return next;
+      });
+    },
+    [refreshLeaderboard]
+  );
+
+  const handleChangeNickname = useCallback((raw: string) => {
+    setNickname(raw);
+    if (raw.trim().length >= 2) {
+      savePlayerNickname(raw);
+    }
+  }, []);
+
+  const requestMobileFullscreenLandscape = useCallback(() => {
+    try {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void>;
+      };
+      const req = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.();
+      if (req && typeof req.then === 'function') {
+        void req
+          .then(() => {
+            const orient = screen.orientation as ScreenOrientation & {
+              lock?: (o: string) => Promise<void>;
+            };
+            void orient?.lock?.('landscape').catch(() => {});
+          })
+          .catch(() => {});
+      } else {
+        const orient = screen.orientation as ScreenOrientation & {
+          lock?: (o: string) => Promise<void>;
+        };
+        void orient?.lock?.('landscape').catch(() => {});
+      }
+    } catch {
+      // Gracefully ignore browsers (such as iOS Safari) that disallow programmatic lock
+    }
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    try {
+      if (!document.fullscreenElement) {
+        requestMobileFullscreenLandscape();
+      } else {
+        void document.exitFullscreen?.();
+      }
+    } catch {
+      // Ignore unsupported iOS Safari fullscreen restrictions gracefully
+    }
+  }, [requestMobileFullscreenLandscape]);
+
+  const handlePlay = useCallback(() => {
+    if (isTouchDevice) requestMobileFullscreenLandscape();
+    setVictoryStats(null);
+    setShowSettings(false);
+    setShowStats(false);
+    setShowLeaderboard(false);
+    engineRef.current?.startRun();
+  }, [isTouchDevice, requestMobileFullscreenLandscape]);
+
+  const handleResume = useCallback(() => {
+    setShowSettings(false);
+    engineRef.current?.resume();
+  }, []);
+
+  const handleRestart = useCallback(() => {
+    setVictoryStats(null);
+    setShowSettings(false);
+    engineRef.current?.restartRun();
+  }, []);
+
+  const handleMainMenu = useCallback(() => {
+    setSocial(null);
+    setVictoryStats(null);
+    setShowSettings(false);
+    setShowStats(false);
+    setShowLeaderboard(false);
+    engineRef.current?.returnToMenu();
+    void refreshLeaderboard(settingsRef.current.gameMode);
+  }, [refreshLeaderboard]);
+
+  const handleShopAudioState = useCallback((open: boolean) => {
+    engineRef.current?.setShopOpenForAudio(open);
+  }, []);
+
+  const handleEquipCue = useCallback(() => {
+    engineRef.current?.audio.playCue('equip');
+  }, []);
+
+  const showTouchControls =
+    settings.touchMode === 'on' ||
+    (settings.touchMode === 'auto' && isTouchDevice);
+
+  return (
+    <div className="game-viewport"
+      onClickCapture={e => {
+        const item = (e.target as Element).closest('button:not(:disabled),input[type=checkbox]');
+        const audio = engineRef.current?.audio;
+        if (!item || !audio || item.closest('.touch-layer')) return;
+        audio.unlock();
+        audio.playCue(item.matches('.crozo-start-btn,.victory-card .btn-primary') ? 'start' :
+          item.matches('.icon-close-btn,.btn-ghost') ? 'close' :
+          item.matches('.char-select-card,.mini-mode-pill,.segmented-control button,input') ? 'pick' : 'tap');
+      }}>
+      {/* Real-Time Three.js WebGL Game World */}
+      <div ref={mountRef} className="webgl-host" />
+
+      {/* Commercial Pre-Launch Loading Screen */}
+      {loadingVisible && (
+        <LoadingScreen
+          progress={loadingProgress}
+          stageLabel={loadingStage}
+          fadingOut={loadingFading}
+        />
+      )}
+
+      {/* Independent Floating CROZO STUDIOS Start Menu UI Layer */}
+      {(phase === 'menu' || phase === 'transitioning') && (
+        <StartScreen
+          settings={settings}
+          walletCoins={walletCoins}
+          isTransitioning={phase === 'transitioning'}
+          onStart={handlePlay}
+          onOnline={worldUrl?()=>{if(isTouchDevice)requestMobileFullscreenLandscape();setSocial({});engineRef.current?.join(worldUrl,nicknameRef.current,setSocial)}:undefined}
+          onOpenSettings={() => setShowSettings(true)}
+          onOpenStats={() => setShowStats(true)}
+          onOpenLeaderboard={() => {
+            setShowLeaderboard(true);
+            void refreshLeaderboard(settings.gameMode);
+          }}
+          onToggleFullscreen={handleToggleFullscreen}
+          onUpdateSettings={handleUpdateSettings}
+        />
+      )}
+
+      {/* Active Gameplay HUD & Mobile Multi-Touch Controls */}
+      {(phase === 'playing' || phase === 'paused') && (
+        <>
+          <HUD
+            hud={hud}
+            mode={social?'checkpoint':settings.gameMode}
+            online={!!social}
+            language={settings.language}
+            toast={toast}
+            showTouchControls={showTouchControls}
+            musicEnabled={settings.musicEnabled}
+            onPause={() => engineRef.current?.pause()}
+            onRespawn={() => engineRef.current?.triggerRespawn()}
+            onResetCamera={() => engineRef.current?.triggerResetCamera()}
+            onTogglePov={() => engineRef.current?.toggleFirstPerson()}
+            onToggleShiftLock={() => engineRef.current?.toggleShiftLock()}
+            onToggleMusic={() =>
+              handleUpdateSettings({ musicEnabled: !settings.musicEnabled })
+            }
+            onToggleFullscreen={handleToggleFullscreen}
+            onToggleDevFly={
+              import.meta.env.DEV && !social ? () => engineRef.current?.toggleDevFly() : undefined
+            }
+          />
+
+          {social && phase==='playing' && engineRef.current?.world && (
+            <SocialPanel
+              world={engineRef.current.world}
+              state={social}
+              leave={handleMainMenu}
+              ar={settings.language==='ar'}
+              onShopState={handleShopAudioState}
+              onEquipCue={handleEquipCue}
+              onNameChange={handleChangeNickname}
+            />
+          )}
+          {phase === 'playing' && showTouchControls && (
+            <TouchControls
+              inputManager={engineRef.current?.input ?? null}
+              language={settings.language}
+              shiftLock={Boolean(hud.shiftLock)}
+              onToggleShiftLock={() => engineRef.current?.toggleShiftLock()}
+            />
+          )}
+        </>
+      )}
+
+      {/* Pause Modal */}
+      {phase === 'paused' && !showSettings && (
+        <PauseModal
+          language={settings.language}
+          onResume={handleResume}
+          onRestart={handleRestart}
+          onSettings={() => setShowSettings(true)}
+          onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {/* Victory Modal */}
+      {phase === 'victory' && victoryStats && (
+        <VictoryModal
+          stats={victoryStats}
+          leaderboard={leaderboard}
+          language={settings.language}
+          onPlayAgain={handleRestart}
+          onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {/* Secondary Modals */}
+      {showStats && (
+        <StatsModal
+          stats={lifetimeStats}
+          language={settings.language}
+          onClose={() => setShowStats(false)}
+        />
+      )}
+
+      {showLeaderboard && (
+        <LeaderboardModal
+          entries={leaderboard}
+          status={leaderboardStatus}
+          initialMode={settings.gameMode}
+          language={settings.language}
+          onModeChange={(mode) => void refreshLeaderboard(mode)}
+          onClose={() => setShowLeaderboard(false)}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          settings={settings}
+          nickname={nickname}
+          onChangeNickname={handleChangeNickname}
+          onUpdate={handleUpdateSettings}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+      {/* Mobile Landscape & Fullscreen Guidance Overlay */}
+      <MobileLandscapeOverlay
+        isTouchDevice={isTouchDevice}
+        language={settings.language}
+        phase={phase}
+        onEnterFullscreenLandscape={requestMobileFullscreenLandscape}
+      />
+    </div>
+  );
+};

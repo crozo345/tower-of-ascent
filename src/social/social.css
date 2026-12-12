@@ -1,0 +1,9 @@
+.join-world{pointer-events:auto;width:100%;min-height:44px;border-radius:15px;font:400 20px var(--display);background:linear-gradient(#21cba8,#057c80);border:2px solid #a4ffdf;box-shadow:var(--lift);text-shadow:0 2px #104768}
+.social{position:absolute;inset:0;z-index:18;pointer-events:none}
+.social-nav,.tool-use{display:flex;position:absolute;gap:6px;align-items:center;pointer-events:auto}
+.social-nav{top:76px;left:14px}.tool-use{bottom:64px;left:50%;transform:translateX(-50%)}
+.social-nav button,.tool-use button{display:flex;gap:6px;align-items:center;border:2px solid #80d7ff;background:var(--deck);min-height:42px;min-width:42px;border-radius:13px;padding:6px 10px;box-shadow:var(--lift);font:400 16px var(--display);justify-content:center;touch-action:none;white-space:nowrap}
+.tool-use button{background:var(--sun);border-color:#fff0ad;color:#173867}
+.social .modal-backdrop{pointer-events:auto}.trade{display:flex;flex-direction:column;align-items:stretch;gap:13px;text-align:center;max-width:380px}.trade>svg{align-self:center;color:#ffcf46}.trade p{font-size:15px;line-height:1.5}.social button:disabled{opacity:.65;cursor:default}
+@media(max-width:1024px){.social-nav{top:108px;left:7px}.social-nav button,.tool-use button{font-size:13px;padding:5px 7px}.tool-use{bottom:24%}.social .hud-toast{bottom:34%}}
+@media(max-height:540px){.join-world{min-height:33px;font-size:15px}.crozo-hero-cluster{gap:9px}.crozo-cta-dock{gap:10px}.tool-use{bottom:12px}.social-nav{top:60px}.social .hud-toast{bottom:22%}}

@@ -1,0 +1,167 @@
+import http from 'node:http';
+import {mkdirSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {homedir} from 'node:os';
+import {attachRoom} from './room';
+import {Economy} from './economy';
+import { URL } from 'node:url';
+import { LeaderboardEngine } from './verifier.ts';
+import { loadPersistedRecords, savePersistedRecords } from './store.ts';
+
+const PORT = Number(process.env.PORT || 8787);
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || '*')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+function resolveCorsOrigin(req: http.IncomingMessage): string {
+  if (ALLOWED_ORIGINS.includes('*')) return '*';
+  const incoming = req.headers.origin ?? '';
+  if (incoming && ALLOWED_ORIGINS.includes(incoming)) return incoming;
+  return ALLOWED_ORIGINS[0] || '*';
+}
+
+const engine = new LeaderboardEngine(loadPersistedRecords());
+
+function sendJson(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  status: number,
+  body: unknown
+): void {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': resolveCorsOrigin(req),
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
+  res.end(JSON.stringify(body));
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > 16384) {
+        reject(new Error('PAYLOAD_TOO_LARGE'));
+      }
+    });
+    req.on('end', () => {
+      if (!data.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(data) as Record<string, unknown>);
+      } catch {
+        reject(new Error('INVALID_JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  if (!req.url || !req.method) {
+    return sendJson(req, res, 400, { ok: false, error: 'BAD_REQUEST' });
+  }
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': resolveCorsOrigin(req),
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+    });
+    return res.end();
+  }
+
+  const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
+  const pathname = parsedUrl.pathname;
+
+  try {
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/api/health')) {
+      return sendJson(req, res, 200, {
+        ok: true,
+        service: 'tower-of-ascent-online',
+        wsPath: '/world',
+        healthPath: '/api/health',
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/leaderboard') {
+      const modeParam = parsedUrl.searchParams.get('mode') === 'classic' ? 'classic' : 'checkpoint';
+      const limit = Number(parsedUrl.searchParams.get('limit') || 20);
+      const entries = engine.getLeaderboard(modeParam, limit);
+      return sendJson(req, res, 200, {
+        ok: true,
+        mode: modeParam,
+        entries,
+        top3: entries.slice(0, 3),
+      });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/runs/start') {
+      const body = await readJsonBody(req);
+      const started = engine.startRun({
+        nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
+        mode: typeof body.mode === 'string' ? body.mode : undefined,
+        characterId: typeof body.characterId === 'string' ? body.characterId : undefined,
+        skinId: typeof body.skinId === 'string' ? body.skinId : undefined,
+      });
+      return sendJson(req, res, 200, { ok: true, ...started });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/runs/checkpoint') {
+      const body = await readJsonBody(req);
+      const result = engine.recordFloorProgress({
+        runId: String(body.runId ?? ''),
+        runToken: String(body.runToken ?? ''),
+        floor: Number(body.floor ?? 0),
+      });
+      return sendJson(req, res, result.ok ? 200 : 400, result);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/runs/complete') {
+      const body = await readJsonBody(req);
+      const result = engine.completeRun({
+        runId: String(body.runId ?? ''),
+        runToken: String(body.runToken ?? ''),
+        clientElapsedMs: Number(body.clientElapsedMs ?? 0),
+        falls: Number(body.falls ?? 0),
+        coins: Number(body.coins ?? 0),
+        nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
+      });
+      if (result.ok) {
+        savePersistedRecords(engine.getRecords());
+      }
+      return sendJson(req, res, result.ok ? 200 : 400, result);
+    }
+
+    return sendJson(req, res, 404, { ok: false, error: 'NOT_FOUND' });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'INTERNAL_ERROR';
+    return sendJson(req, res, 400, { ok: false, error: msg });
+  }
+});
+
+const directory=process.env.TOWER_DATA || resolve(homedir(),'.tower-of-ascent');
+mkdirSync(directory,{recursive:true});
+const economy=new Economy(resolve(directory,'players.sqlite'));
+attachRoom(server,economy,{bots:process.env.TOWER_BOTS!=='0'});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[Tower of Ascent Server] Listening on http://0.0.0.0:${PORT} (data: ${directory})`);
+});
+
+const shutdown = (signal: string) => {
+  console.log(`[Tower of Ascent Server] Received ${signal}, shutting down cleanly...`);
+  server.close(() => {
+    try {
+      economy.db.close();
+    } catch {
+      // Ignore already-closed SQLite handle
+    }
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 4000).unref();
+};
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
