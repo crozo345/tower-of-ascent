@@ -6,6 +6,8 @@ export interface PlatformUserProfile {
 
 export interface PlatformAudioHooks {
   onMuteRequested?: (muted: boolean) => void;
+  onJoinRoomRequested?: (roomCode: string) => void;
+  onUserChanged?: (nickname: string) => void;
 }
 
 /**
@@ -23,6 +25,7 @@ export interface PlatformAdapter {
   gameplayStart(): void;
   gameplayStop(): void;
   happyTime(): void;
+  reportGameCompletion?(percentage: number): void;
   getUserProfile(): Promise<PlatformUserProfile>;
   allowsExternalBackend(): boolean;
   requestCommercialBreak(): Promise<void>;
@@ -32,7 +35,8 @@ export interface PlatformAdapter {
   // Multiplayer & Invite Link helpers (CrazyGames SDK v3 Online-with-Friends + Web URL fallback)
   isInstantMultiplayer?(): boolean;
   getInviteRoomId?(): string | null;
-  createInviteLink?(roomId: string): string;
+  createInviteLink?(roomId: string, roomName?: string): string;
+  updateMultiplayerRoom?(room: { roomId: string; roomName?: string; isJoinable: boolean } | null): void;
   showInviteButton?(roomId: string): void;
   hideInviteButton?(): void;
 }

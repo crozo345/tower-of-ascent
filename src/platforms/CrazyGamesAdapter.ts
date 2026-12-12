@@ -12,8 +12,18 @@ interface CrazyGamesSDKv3 {
     gameplayStart?: () => void;
     gameplayStop?: () => void;
     happytime?: () => void;
+    reportGameCompletedPercentage?: (percentage: number) => void;
     isInstantMultiplayer?: boolean;
+    inviteParams?: Record<string, string> | null;
     inviteLink?: (params: Record<string, string>) => string;
+    updateRoom?: (room: {
+      roomId?: string;
+      isJoinable: boolean;
+      inviteParams?: Record<string, string>;
+    }) => void;
+    leftRoom?: () => void;
+    addJoinRoomListener?: (listener: (params: Record<string, string>) => void) => void;
+    removeJoinRoomListener?: (listener: (params: Record<string, string>) => void) => void;
     showInviteButton?: (params: Record<string, string>) => string | void;
     hideInviteButton?: () => void;
     getInviteParam?: (key: string) => string | null;
@@ -26,6 +36,7 @@ interface CrazyGamesSDKv3 {
   };
   user?: {
     getUser?: () => Promise<{ username?: string } | null>;
+    addAuthListener?: (listener: (user: { username?: string } | null) => void) => void;
   };
   ad?: {
     requestAd?: (
@@ -115,6 +126,21 @@ export class CrazyGamesAdapter implements PlatformAdapter {
           }
         });
       }
+
+      // Register modern CrazyGames SDK v3 Room Join Listener (friend list joins & invite notifications)
+      if (typeof sdk.game?.addJoinRoomListener === 'function') {
+        sdk.game.addJoinRoomListener((params) => {
+          const code = (params?.roomId || params?.roomName || '').trim().toUpperCase();
+          if (code) this.hooks.onJoinRoomRequested?.(code);
+        });
+      }
+
+      // Register CrazyGames Auth Listener so username refreshes if user logs in mid-session
+      if (typeof sdk.user?.addAuthListener === 'function') {
+        sdk.user.addAuthListener((user) => {
+          if (user?.username) this.hooks.onUserChanged?.(user.username);
+        });
+      }
     } catch {
       this.sdkReady = false;
     }
@@ -178,6 +204,16 @@ export class CrazyGamesAdapter implements PlatformAdapter {
     }
   }
 
+  public reportGameCompletion(percentage: number): void {
+    if (!this.sdkReady) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(percentage)));
+    try {
+      this.sdk?.game?.reportGameCompletedPercentage?.(clamped);
+    } catch {
+      // Non-fatal
+    }
+  }
+
   public async getUserProfile(): Promise<PlatformUserProfile> {
     if (!this.sdkReady) return { nickname: null };
     try {
@@ -202,23 +238,31 @@ export class CrazyGamesAdapter implements PlatformAdapter {
 
   public getInviteRoomId(): string | null {
     try {
-      const fromSdk = this.sdk?.game?.getInviteParam?.('roomId');
+      const params = this.sdk?.game?.inviteParams;
+      const fromObj = params?.roomId || params?.roomName;
+      if (fromObj && fromObj.trim()) return fromObj.trim().toUpperCase();
+      const fromSdk =
+        this.sdk?.game?.getInviteParam?.('roomId') ||
+        this.sdk?.game?.getInviteParam?.('roomName');
       if (fromSdk && fromSdk.trim()) return fromSdk.trim().toUpperCase();
     } catch {
       // Fall back to standard URL query param
     }
     if (typeof window !== 'undefined') {
-      const fromUrl = new URLSearchParams(window.location.search).get('room')
-        ?? new URLSearchParams(window.location.search).get('roomId');
+      const sp = new URLSearchParams(window.location.search);
+      const fromUrl = sp.get('room') ?? sp.get('roomId') ?? sp.get('roomName');
       if (fromUrl && fromUrl.trim()) return fromUrl.trim().toUpperCase();
     }
     return null;
   }
 
-  public createInviteLink(roomId: string): string {
+  public createInviteLink(roomId: string, roomName?: string): string {
     const clean = roomId.trim().toUpperCase();
     try {
-      const link = this.sdk?.game?.inviteLink?.({ roomId: clean });
+      const link = this.sdk?.game?.inviteLink?.({
+        roomId: clean,
+        ...(roomName ? { roomName } : {}),
+      });
       if (typeof link === 'string' && link.length > 0) return link;
     } catch {
       // Fallback below
@@ -229,6 +273,43 @@ export class CrazyGamesAdapter implements PlatformAdapter {
       return url.toString();
     }
     return clean;
+  }
+
+  public updateMultiplayerRoom(
+    room: { roomId: string; roomName?: string; isJoinable: boolean } | null
+  ): void {
+    if (!this.sdkReady) return;
+    const game = this.sdk?.game;
+    if (!game) return;
+    try {
+      if (!room) {
+        if (typeof game.leftRoom === 'function') {
+          game.leftRoom();
+        } else if (typeof game.updateRoom === 'function') {
+          game.updateRoom({ isJoinable: false });
+        } else {
+          this.hideInviteButton();
+        }
+        return;
+      }
+      const clean = room.roomId.trim().toUpperCase();
+      if (typeof game.updateRoom === 'function') {
+        game.updateRoom({
+          roomId: clean,
+          isJoinable: room.isJoinable,
+          inviteParams: {
+            roomId: clean,
+            roomName: room.roomName || clean,
+          },
+        });
+      } else if (room.isJoinable) {
+        this.showInviteButton(clean);
+      } else {
+        this.hideInviteButton();
+      }
+    } catch {
+      // Non-fatal
+    }
   }
 
   public showInviteButton(roomId: string): void {

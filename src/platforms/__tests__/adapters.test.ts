@@ -53,20 +53,28 @@ describe('Separated Platform SDK Adapters', () => {
     expect(await adapter.getUserProfile()).toEqual({ nickname: 'CrazyClimber' });
   });
 
-  it('CrazyGamesAdapter supports Online-with-Friends inviteLink, showInviteButton, isInstantMultiplayer & SDK muteAudio', async () => {
+  it('CrazyGamesAdapter supports modern SDK v3 updateRoom, addJoinRoomListener, reportGameCompletedPercentage, inviteLink, isInstantMultiplayer & SDK muteAudio', async () => {
     let muteCb: ((s: { muteAudio?: boolean }) => void) | undefined;
+    let joinCb: ((p: Record<string, string>) => void) | undefined;
     const mockSdk = {
       init: vi.fn().mockResolvedValue(undefined),
       game: {
         isInstantMultiplayer: true,
+        inviteParams: { roomId: 'K7M9P2' },
         inviteLink: vi.fn(({ roomId }: { roomId: string }) => `https://crazygames.com/game/tower-of-ascent?roomId=${roomId}`),
-        showInviteButton: vi.fn(),
-        hideInviteButton: vi.fn(),
-        getInviteParam: vi.fn((k: string) => (k === 'roomId' ? 'K7M9P2' : null)),
+        updateRoom: vi.fn(),
+        leftRoom: vi.fn(),
+        addJoinRoomListener: vi.fn((cb: (p: Record<string, string>) => void) => {
+          joinCb = cb;
+        }),
+        reportGameCompletedPercentage: vi.fn(),
         settings: { muteAudio: false },
         addSettingsChangeListener: vi.fn((cb: (s: { muteAudio?: boolean }) => void) => {
           muteCb = cb;
         }),
+      },
+      user: {
+        addAuthListener: vi.fn(),
       },
     };
     (globalThis as unknown as { window: unknown }).window = {
@@ -75,20 +83,29 @@ describe('Separated Platform SDK Adapters', () => {
     };
 
     const onMuteRequested = vi.fn();
+    const onJoinRoomRequested = vi.fn();
     const adapter = new CrazyGamesAdapter();
-    await adapter.init({ onMuteRequested });
+    await adapter.init({ onMuteRequested, onJoinRoomRequested });
 
     expect(adapter.isInstantMultiplayer()).toBe(true);
     expect(adapter.getInviteRoomId()).toBe('K7M9P2');
-    expect(adapter.createInviteLink('k7m9p2')).toBe(
+    expect(adapter.createInviteLink('k7m9p2', 'My Room')).toBe(
       'https://crazygames.com/game/tower-of-ascent?roomId=K7M9P2'
     );
-    adapter.showInviteButton('K7M9P2');
-    adapter.hideInviteButton();
+    adapter.updateMultiplayerRoom({ roomId: 'k7m9p2', roomName: 'My Room', isJoinable: true });
+    adapter.updateMultiplayerRoom(null);
+    adapter.reportGameCompletion(100);
+    joinCb?.({ roomName: '123' });
     muteCb?.({ muteAudio: true });
 
-    expect(mockSdk.game.showInviteButton).toHaveBeenCalledWith({ roomId: 'K7M9P2' });
-    expect(mockSdk.game.hideInviteButton).toHaveBeenCalledTimes(1);
+    expect(mockSdk.game.updateRoom).toHaveBeenCalledWith({
+      roomId: 'K7M9P2',
+      isJoinable: true,
+      inviteParams: { roomId: 'K7M9P2', roomName: 'My Room' },
+    });
+    expect(mockSdk.game.leftRoom).toHaveBeenCalledTimes(1);
+    expect(mockSdk.game.reportGameCompletedPercentage).toHaveBeenCalledWith(100);
+    expect(onJoinRoomRequested).toHaveBeenCalledWith('123');
     expect(onMuteRequested).toHaveBeenCalledWith(true);
   });
 

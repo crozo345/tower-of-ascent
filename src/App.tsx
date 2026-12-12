@@ -173,13 +173,26 @@ export const App: React.FC = () => {
     }
   }, [showSettings, showStats, showLeaderboard, showRoomBrowser]);
 
-  // Keep CrazyGames native Invite Button synced with active room capacity!
+  // Keep CrazyGames modern Multiplayer Room state (updateRoom / leftRoom) synced with active room capacity!
   useEffect(() => {
     const adapter = adapterRef.current;
     if (!adapter) return;
     const room = social?.frame?.room ?? social?.room;
-    if (phase === 'playing' && room && !social?.error && room.players < room.maxPlayers) {
-      adapter.showInviteButton?.(room.code);
+    if (phase === 'playing' && room && !social?.error) {
+      const isJoinable = room.players < room.maxPlayers;
+      if (adapter.updateMultiplayerRoom) {
+        adapter.updateMultiplayerRoom({
+          roomId: room.code,
+          roomName: room.name,
+          isJoinable,
+        });
+      } else if (isJoinable) {
+        adapter.showInviteButton?.(room.code);
+      } else {
+        adapter.hideInviteButton?.();
+      }
+    } else if (adapter.updateMultiplayerRoom) {
+      adapter.updateMultiplayerRoom(null);
     } else {
       adapter.hideInviteButton?.();
     }
@@ -230,7 +243,6 @@ export const App: React.FC = () => {
     let cancelled = false;
     const adapter = createPlatformAdapter();
     adapterRef.current = adapter;
-    adapter.loadingStart();
 
     const apiUrl = resolveLeaderboardApiUrl(adapter);
     const lbService = new LeaderboardService(apiUrl, adapter.allowsExternalBackend());
@@ -251,6 +263,7 @@ export const App: React.FC = () => {
         } else if (nextPhase === 'victory') {
           adapter.gameplayStop();
           adapter.happyTime();
+          adapter.reportGameCompletion?.(100);
         }
       },
       onRunStarted: () => {
@@ -277,6 +290,7 @@ export const App: React.FC = () => {
       },
       onFloorReached: (floor) => {
         engineRef.current?.audio.playCue('floor');
+        adapter.reportGameCompletion?.(Math.min(95, floor * 10));
         setLifetimeStats(
           updateLifetimeStats((prev) => ({
             ...prev,
@@ -402,6 +416,10 @@ export const App: React.FC = () => {
       setLoadingProgress(74);
       setLoadingStage('Connecting Platform SDK & Hall of Fame...');
 
+      const bootWorldUrl =
+        import.meta.env.VITE_WORLD_URL ||
+        (apiUrl ? apiUrl.replace(/^http/, 'ws') + '/world' : '');
+
       await adapter.init({
         onMuteRequested: (muted) => {
           const cur = settingsRef.current;
@@ -412,7 +430,23 @@ export const App: React.FC = () => {
             cur.musicVolume
           );
         },
+        onJoinRoomRequested: (roomCode) => {
+          if (!bootWorldUrl || cancelled) return;
+          const req: JoinRequest = { mode: 'join', roomCode };
+          lastJoinReqRef.current = req;
+          setShowRoomBrowser(false);
+          setSocial({});
+          engine.join(bootWorldUrl, nicknameRef.current, setSocial, req);
+        },
+        onUserChanged: (newUsername) => {
+          if (cancelled || !newUsername) return;
+          const clean = savePlayerNickname(newUsername);
+          setNickname(clean);
+        },
       });
+
+      // Fire Loading Start cleanly AFTER SDK.init() completes, before async leaderboard fetch!
+      adapter.loadingStart();
 
       const profile = await adapter.getUserProfile();
       if (!cancelled && profile.nickname) {
@@ -427,14 +461,14 @@ export const App: React.FC = () => {
       if (cancelled) return;
       setLoadingProgress(100);
       setLoadingStage('Ready to Ascend!');
+      // Brief 120ms settle frame so CrazyGames QA cleanly records both loadingStart & loadingStop!
+      await new Promise<void>((r) => setTimeout(r, 120));
+      if (cancelled) return;
       adapter.loadingFinished();
 
       // CrazyGames Multiplayer Compliance:
-      // 1) Auto-join room from Invite Link (?room=CODE or CrazyGames.SDK.game.getInviteParam('roomId'))
+      // 1) Auto-join room from Invite Link (?room=CODE or CrazyGames.SDK.game.inviteParams / getInviteParam)
       // 2) Auto-create Private Lobby when CrazyGames launches in Instant Multiplayer mode!
-      const bootWorldUrl =
-        import.meta.env.VITE_WORLD_URL ||
-        (apiUrl ? apiUrl.replace(/^http/, 'ws') + '/world' : '');
       const inviteCode = adapter.getInviteRoomId?.() ?? null;
       const instantMp = adapter.isInstantMultiplayer?.() ?? false;
       if (bootWorldUrl && (inviteCode || instantMp)) {
@@ -592,7 +626,8 @@ export const App: React.FC = () => {
   const handleCopyInviteLink = useCallback(
     (roomCode: string) => {
       const adapter = adapterRef.current;
-      const link = adapter?.createInviteLink?.(roomCode) ?? roomCode;
+      const roomName = (social?.frame?.room ?? social?.room)?.name;
+      const link = adapter?.createInviteLink?.(roomCode, roomName) ?? roomCode;
       try {
         void navigator.clipboard?.writeText(link);
       } catch {
