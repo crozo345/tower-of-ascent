@@ -53,4 +53,10 @@ export class StandaloneAdapter implements PlatformAdapter {
   public hideInviteButton(): void {}
 
   public async requestCommercialBreak(): Promise<void> {}
+  public supportsRewardedAds(): boolean {
+    return false;
+  }
+  public async requestRewardedAd(): Promise<boolean> {
+    return false;
+  }
 }

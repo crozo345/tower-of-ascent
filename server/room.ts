@@ -112,6 +112,7 @@ export class Runner {
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; isBot=false;
   ragdoll=0; slapActive=0;
   portalCooldown=0; shiftLock=false;
+  private lastAdRewardAt=0;
   private readonly pickedCoins=new Set<string>();
   last=performance.now(); paused=false; lastUse=0; events:PlayerEvents;
   constructor(
@@ -187,6 +188,15 @@ export class Runner {
     if(m.type==='leave'&&arena(this.pos)){this.travel(false);return;}
     if(m.type==='devCoins'&&process.env.NODE_ENV!=='production'){
       if(this.economy.grantDevCoins(this.id,500)){this.sync();this.note('coin');}
+      return;
+    }
+    if(m.type==='adReward'){
+      const nowMs=performance.now();
+      if(this.lastAdRewardAt>0&&nowMs-this.lastAdRewardAt<55000){
+        return this.note('wait');
+      }
+      this.lastAdRewardAt=nowMs;
+      if(this.economy.grantAdReward(this.id,50)){this.sync();this.note('adRewarded');}
       return;
     }
     if(m.type==='respawn'){this.player.respawnAtCheckpoint('checkpoint','manual',this.events);return;}

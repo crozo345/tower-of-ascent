@@ -256,7 +256,7 @@ export class CrazyGamesAdapter implements PlatformAdapter {
 
   public async requestCommercialBreak(): Promise<void> {
     const adApi = this.sdk?.ad;
-    if (!adApi || typeof adApi.requestAd !== 'function') return;
+    if (!this.sdkReady || !adApi || typeof adApi.requestAd !== 'function') return;
 
     return new Promise<void>((resolve) => {
       try {
@@ -277,6 +277,37 @@ export class CrazyGamesAdapter implements PlatformAdapter {
       } catch {
         this.hooks.onMuteRequested?.(false);
         resolve();
+      }
+    });
+  }
+
+  public supportsRewardedAds(): boolean {
+    return this.sdkReady && typeof this.sdk?.ad?.requestAd === 'function';
+  }
+
+  public async requestRewardedAd(): Promise<boolean> {
+    const adApi = this.sdk?.ad;
+    if (!this.sdkReady || !adApi || typeof adApi.requestAd !== 'function') return false;
+
+    return new Promise<boolean>((resolve) => {
+      try {
+        adApi.requestAd?.('rewarded', {
+          adStarted: () => {
+            this.gameplayStop();
+            this.hooks.onMuteRequested?.(true);
+          },
+          adFinished: () => {
+            this.hooks.onMuteRequested?.(false);
+            resolve(true);
+          },
+          adError: () => {
+            this.hooks.onMuteRequested?.(false);
+            resolve(false);
+          },
+        });
+      } catch {
+        this.hooks.onMuteRequested?.(false);
+        resolve(false);
       }
     });
   }

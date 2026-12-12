@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,Bot,X,Share2,Check,DoorOpen,Lock,Globe} from 'lucide-react';
+import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,Bot,X,Share2,Check,DoorOpen,Lock,Globe,PlayCircle} from 'lucide-react';
 import {items,prices,arena,atGate, type Item, type JoinErrorCode, type ShopItem} from './protocol';
 import type {World,View} from './World';
 import './social.css';
@@ -27,6 +27,7 @@ const messages:Record<string,string[]>={
   nameTaken:['That name is already taken by another player','هذا الاسم مستخدم بالفعل من لاعب آخر'],
   nameInvalid:['English letters & numbers only (3–16 chars, starts with A-Z)','استخدم حروفًا إنجليزية وأرقامًا فقط (٣ إلى ١٦ حرفًا)'],
   botCalled:['Test Bot summoned in front of you!','تم استدعاء البوت أمامك للتجربة!'],
+  adRewarded:['+50 Bonus Coins awarded!','تمت إضافة +٥٠ عملة إضافية!'],
   checkpoint:['Checkpoint saved','تم حفظ التقدم'],
   summit:['Summit! New coins unlocked','وصلت للقمة! تجددت العملات'],
   fall:['Try again','حاول مجددًا'],
@@ -43,6 +44,8 @@ export function SocialPanel({
   onNameChange,
   onCopyInvite,
   onOpenRooms,
+  canWatchAd,
+  onWatchRewardedAd,
 }:{
   world:World;
   state:View;
@@ -53,6 +56,8 @@ export function SocialPanel({
   onNameChange?:(nextName:string)=>void;
   onCopyInvite?:(roomCode:string)=>void;
   onOpenRooms?:()=>void;
+  canWatchAd?:boolean;
+  onWatchRewardedAd?:()=>Promise<boolean>;
 }){
   const {frame:f,account,error}=state;
   const room=f?.room??state.room;
@@ -61,6 +66,8 @@ export function SocialPanel({
   const [nameInput,setNameInput]=useState('');
   const [nameHint,setNameHint]=useState<string|null>(null);
   const [inviteCopied,setInviteCopied]=useState(false);
+  const [adBusy,setAdBusy]=useState(false);
+  const [adCooldownUntil,setAdCooldownUntil]=useState(0);
   const me=f?.players.find(p=>p.id===f.id), active=me?.equipped;
   const currentName=me?.name??account?.name??'';
   const name:Record<Item,string>=ar
@@ -238,6 +245,24 @@ export function SocialPanel({
           </form>
         ):panel==='players'?f.players.map(p=><div className="record-row" key={p.id}>{p.name} {p.id===f.id?'★':''} · {(p.shocked??0)>0?'⚡ SHOCKED':p.safe?(ar?'آمن':'Safe'):(ar?'داخل الدائرة':'In arena')}</div>):<>
           <strong className="accent-amber"><Coins size={17}/> {account?.coins} · {ar?'رصيد اللعب الحر':'Online coins'}</strong>
+          {canWatchAd&&onWatchRewardedAd&&<button
+            type="button"
+            className="btn-primary"
+            disabled={adBusy||Date.now()<adCooldownUntil}
+            onClick={async()=>{
+              if(adBusy||Date.now()<adCooldownUntil)return;
+              setAdBusy(true);
+              try{
+                const ok=await onWatchRewardedAd();
+                if(ok)setAdCooldownUntil(Date.now()+60000);
+              }finally{
+                setAdBusy(false);
+              }
+            }}
+            style={{background:'linear-gradient(135deg,#f59e0b,#d97706)',color:'#0f172a',fontWeight:900}}
+          >
+            <PlayCircle size={18}/> {adBusy?(ar?'جارٍ عرض الإعلان...':'Loading Ad...'):Date.now()<adCooldownUntil?(ar?'جاهز بعد دقيقة':'Ready in 1 min'):(ar?'شاهد إعلان · +50 عملة مجانًا':'Watch Ad · +50 Free Coins')}
+          </button>}
           {shelf?<><Icon size={48}/><h2>{name[shelf]}</h2><p>{desc[shelf]}</p>
             {account?.owned.includes(shelf)?<button className="btn-secondary" onClick={()=>{onEquipCue?.();world.blocked=false;world.send({type:'input',paused:false});world.send({type:'equip',item:shelf});close()}}>{active===shelf?(ar?'إلغاء التجهيز':'Unequip'):(ar?'تجهيز':'Equip')}</button>:
             <button className="btn-primary" disabled={(account?.coins??0)<prices[shelf]} onClick={()=>{if(!confirm)return setConfirm(true);world.blocked=false;world.send({type:'input',paused:false});world.send({type:'buy',item:shelf});close()}}>{confirm?(ar?'تأكيد':'Confirm'):(ar?'شراء':'Buy')} · {prices[shelf]}</button>}

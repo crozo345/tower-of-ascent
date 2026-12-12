@@ -97,6 +97,8 @@ export const App: React.FC = () => {
   const [pendingRoomCode, setPendingRoomCode] = useState<string | null>(null);
   const [roomBrowserError, setRoomBrowserError] = useState<string | null>(null);
   const lastJoinReqRef = useRef<JoinRequest | null>(null);
+  const lastMidgameAdRef = useRef<number>(0);
+  const sessionStartRef = useRef<number>(0);
   const [apiUrlState] = useState(() => {
     const adapter = createPlatformAdapter();
     return resolveLeaderboardApiUrl(adapter) ?? '';
@@ -242,9 +244,13 @@ export const App: React.FC = () => {
       onPhaseChange: (nextPhase) => {
         setPhase(nextPhase);
         if (nextPhase === 'playing') {
+          if (sessionStartRef.current === 0) sessionStartRef.current = Date.now();
           adapter.gameplayStart();
-        } else if (nextPhase === 'paused' || nextPhase === 'menu' || nextPhase === 'victory') {
+        } else if (nextPhase === 'paused' || nextPhase === 'menu') {
           adapter.gameplayStop();
+        } else if (nextPhase === 'victory') {
+          adapter.gameplayStop();
+          adapter.happyTime();
         }
       },
       onRunStarted: () => {
@@ -538,11 +544,36 @@ export const App: React.FC = () => {
     engineRef.current?.resume();
   }, []);
 
+  const maybeShowCommercialBreak = useCallback(async () => {
+    const adapter = adapterRef.current;
+    if (!adapter) return;
+    const now = Date.now();
+    const playedMs = sessionStartRef.current > 0 ? now - sessionStartRef.current : 0;
+    // Polite ad pacing: only trigger midgame ad after >= 75s played and >= 90s since last ad
+    if (playedMs < 75_000 || now - lastMidgameAdRef.current < 90_000) return;
+    lastMidgameAdRef.current = now;
+    await adapter.requestCommercialBreak();
+  }, []);
+
+  const handleWatchRewardedAd = useCallback(async (): Promise<boolean> => {
+    const adapter = adapterRef.current;
+    if (!adapter?.requestRewardedAd) return false;
+    const ok = await adapter.requestRewardedAd();
+    if (ok && engineRef.current?.world) {
+      engineRef.current.world.send({ type: 'adReward' });
+      engineRef.current.audio.playCoin();
+    }
+    return ok;
+  }, []);
+
   const handleRestart = useCallback(() => {
     setVictoryStats(null);
     setShowSettings(false);
-    engineRef.current?.restartRun();
-  }, []);
+    void maybeShowCommercialBreak().finally(() => {
+      sessionStartRef.current = Date.now();
+      engineRef.current?.restartRun();
+    });
+  }, [maybeShowCommercialBreak]);
 
   const handleJoinRoom = useCallback(
     (req: JoinRequest) => {
@@ -586,9 +617,12 @@ export const App: React.FC = () => {
     setShowSettings(false);
     setShowStats(false);
     setShowLeaderboard(false);
-    engineRef.current?.returnToMenu();
-    void refreshLeaderboard(settingsRef.current.gameMode);
-  }, [refreshLeaderboard]);
+    void maybeShowCommercialBreak().finally(() => {
+      sessionStartRef.current = 0;
+      engineRef.current?.returnToMenu();
+      void refreshLeaderboard(settingsRef.current.gameMode);
+    });
+  }, [refreshLeaderboard, maybeShowCommercialBreak]);
 
   const handleShopAudioState = useCallback((open: boolean) => {
     engineRef.current?.setShopOpenForAudio(open);
@@ -687,6 +721,8 @@ export const App: React.FC = () => {
               onEquipCue={handleEquipCue}
               onNameChange={handleChangeNickname}
               onCopyInvite={handleCopyInviteLink}
+              canWatchAd={Boolean(adapterRef.current?.supportsRewardedAds?.())}
+              onWatchRewardedAd={handleWatchRewardedAd}
               onOpenRooms={() => {
                 setRoomBrowserError(null);
                 setPendingRoomCode(null);

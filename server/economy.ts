@@ -124,6 +124,14 @@ export class Economy {
       return !!this.db.prepare('UPDATE players SET coins=coins+? WHERE id=?').run(safe,id).changes;
     });
   }
+  grantAdReward(id:string,amount=50){
+    const safe=Math.max(10,Math.min(100,Math.floor(amount)));
+    return this.atomic(()=>{
+      const ref='ad:reward:'+randomUUID();
+      this.db.prepare('INSERT INTO ledger(player,ref,delta) VALUES(?,?,?)').run(id,ref,safe);
+      return !!this.db.prepare('UPDATE players SET coins=coins+? WHERE id=?').run(safe,id).changes;
+    });
+  }
   finish(id:string){this.db.prepare('UPDATE players SET lap=lap+1 WHERE id=?').run(id);}
   private atomic(op:()=>boolean){
     this.db.exec('BEGIN IMMEDIATE');

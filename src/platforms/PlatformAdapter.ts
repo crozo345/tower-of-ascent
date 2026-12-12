@@ -26,6 +26,8 @@ export interface PlatformAdapter {
   getUserProfile(): Promise<PlatformUserProfile>;
   allowsExternalBackend(): boolean;
   requestCommercialBreak(): Promise<void>;
+  supportsRewardedAds?(): boolean;
+  requestRewardedAd?(): Promise<boolean>;
 
   // Multiplayer & Invite Link helpers (CrazyGames SDK v3 Online-with-Friends + Web URL fallback)
   isInstantMultiplayer?(): boolean;

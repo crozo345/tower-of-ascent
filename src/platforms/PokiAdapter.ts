@@ -102,6 +102,14 @@ export class PokiAdapter implements PlatformAdapter {
     return this.allowApprovedBackend;
   }
 
+  public supportsRewardedAds(): boolean {
+    return false;
+  }
+
+  public async requestRewardedAd(): Promise<boolean> {
+    return false;
+  }
+
   public async requestCommercialBreak(): Promise<void> {
     const sdk = this.sdk;
     if (!sdk || typeof sdk.commercialBreak !== 'function') return;
