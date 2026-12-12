@@ -190,3 +190,41 @@ it('spawns online test bots (Lobby + Slap Room), allows summoning and zapping/sl
     expect(afterCall.players.some(p=>p.name==='Bot_Maya')).toBe(true);
   }finally{client.terminate();http.close();await once(http,'close');db.db.close();}
 });
+
+it('slap tool requires actual glove/player contact and ragdolls victim for 2.0 seconds',()=>{
+  const db=new Economy(':memory:');
+  const a=new Runner(db.identify()!.id,'Slapper1','boy',db,()=>{});
+  const b=new Runner(db.identify()!.id,'Target01','girl',db,()=>{});
+  for(let i=0;i<75;i++)db.collect(a.id,'slapcoin:'+i);
+  expect(db.buy(a.id,'slap')).toBe(true);
+  a.message({type:'equip',item:'slap'},[]);
+
+  // Place both inside Glass Slap Room, past spawn shield
+  for(const r of [a,b]){r.player.position.set(-12,0,0);r.message({type:'enter'},[]);r.shield=0;}
+  a.player.position.set(-62,0,0);
+  a.player.facingYaw=Math.PI/2; // facing +X
+
+  // 1. Out of touch reach (3.2m away) -> swinging MUST NOT connect!
+  b.player.position.set(-58.8,0,0);
+  a.lastUse=0;a.message({type:'use',item:'slap'},[a,b]);
+  expect(b.hit).toBe(0);
+  expect(b.ragdoll).toBe(0);
+
+  // 2. Step closer into Slap Glove touch contact during swing -> connects & ragdolls for 2.0s!
+  b.player.position.set(-60.2,0,0); // 1.8m ahead => glove at -60.95 is 0.75m away (touching!)
+  a.tick(1/120,[a,b]);
+  expect(b.hit).toBe(1);
+  expect(b.ragdoll).toBeCloseTo(2.0,1);
+  expect(b.avatar().ragdoll).toBeGreaterThan(1.9);
+  expect(b.player.velocity.x).toBeGreaterThan(8);
+  expect(b.player.velocity.y).toBeGreaterThan(5);
+
+  // 3. During ragdoll, player tumbles & recovers cleanly after 2.0s (242 ticks @ 120Hz)
+  for(let i=0;i<245;i++){
+    if(i%5===0)b.message({type:'input',z:1,jump:true,edge:true},[]);
+    b.tick((i+2)/120,[a,b]);
+  }
+  expect(b.ragdoll).toBe(0);
+  expect(b.avatar().ragdoll).toBe(0);
+  db.db.close();
+});

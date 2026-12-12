@@ -37,7 +37,7 @@ class Visual {
       const yaw=this.rig.root.rotation.y,delta=a.yaw-yaw;
       const facing=yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*24));
       const speed=Math.hypot(a.v[0],a.v[2]);
-      this.rig.update(dt,pos,facing,speed,a.v[1],a.ground,a.ground?pos.y:null,a.climbing,a.v[1],speed>8,false,a.flying,a.shocked??0);
+      this.rig.update(dt,pos,facing,speed,a.v[1],a.ground,a.ground?pos.y:null,a.climbing,a.v[1],speed>8,false,a.flying,a.shocked??0,a.ragdoll??0);
     }
     if(this.equipped!==a.equipped){this.clear();this.equipped=a.equipped;
       if(a.equipped==='carpet'){this.carpet=toolModel('carpet');this.rig.root.add(this.carpet);}

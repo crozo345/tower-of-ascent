@@ -11,3 +11,5 @@ server/data/
 *.sqlite-shm
 .DS_Store
 Thumbs.db
+TowerOfAscent_Trailer/
+CrazyGames_Upload/

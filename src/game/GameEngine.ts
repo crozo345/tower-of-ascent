@@ -71,7 +71,10 @@ export class GameEngine {
       else if(s==='taserAim')this.audio.playSlapSwing();
       else if(s==='nameChanged'||s==='botCalled')this.audio.playCue('confirm');
       else if(s==='slapSwing')this.audio.playSlapSwing();
-      else if(s==='hit'||s==='slap')this.audio.playSlap('classic');
+      else if(s==='hit'||s==='slap'){
+        this.audio.playSlap('classic');
+        this.particles.emitBurst(this.player.position,'#ff6e4a',18,5.8,3.8,0.52,1.15,10.0);
+      }
       else if(s==='taserZap'||s==='shocked'){
         this.audio.playSlap('thunder');
         this.particles.emitBurst(this.player.position,'#38bdf8',16,4.8,4.0,0.48,1.05,5.0);
@@ -841,6 +844,7 @@ export class GameEngine {
       );
       const isRidingCarpet = localOnlineAvatar?.flying ?? false;
       const localShocked = localOnlineAvatar?.shocked ?? 0;
+      const localRagdoll = localOnlineAvatar?.ragdoll ?? 0;
 
       const horizSpeed = Math.hypot(this.player.velocity.x, this.player.velocity.z);
       // Natural walking & running footsteps synced to real player ground stride!
@@ -877,7 +881,8 @@ export class GameEngine {
         this.player.isSprinting,
         this.player.devFlyMode,
         isRidingCarpet,
-        localShocked
+        localShocked,
+        localRagdoll
       );
 
       this.world?.draw(dt,this.character);

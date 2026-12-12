@@ -357,6 +357,8 @@ export class CharacterMesh {
   private hurtFlash = 0;
   private shockTimer = 0;
   private wasShocked = false;
+  private ragdollTimer = 0;
+  private wasRagdolled = false;
   private smoothSpeed = 0;
   private sprintBlend = 0;
   private airborneBlend = 0;
@@ -1336,7 +1338,8 @@ export class CharacterMesh {
     isSprinting = false,
     isDevFlying = false,
     isRidingCarpet = false,
-    shockedSeconds = 0
+    shockedSeconds = 0,
+    ragdollSeconds = 0
   ): void {
     this.root.position.copy(position);
     this.root.rotation.y = facingYaw;
@@ -1415,6 +1418,95 @@ export class CharacterMesh {
         rig.primaryFlashMat.emissive.set('#000000');
         rig.primaryFlashMat.emissiveIntensity = 0;
       }
+    }
+
+    // =========================================================================
+    // 2.0-SECOND PHYSICAL RAGDOLL TUMBLE, FLOOR FLOP & GET-UP RECOVERY!
+    // =========================================================================
+    if (ragdollSeconds > 0) {
+      this.ragdollTimer += dt;
+      this.wasRagdolled = true;
+      const t = this.ragdollTimer;
+      // Smooth elastic stand-up recovery over final 0.35s so character never snaps harshly!
+      const blend = ragdollSeconds < 0.35 ? ragdollSeconds / 0.35 : 1.0;
+      const smoothBlend = blend * blend * (3 - 2 * blend);
+      const speedFactor = Math.min(1.4, horizontalSpeed / 9.0);
+      const wobbleDecay = Math.exp(-t * 1.45);
+      const flopOsc = Math.sin(t * 11.5) * wobbleDecay;
+      const flopCos = Math.cos(t * 9.2) * wobbleDecay;
+
+      // Airborne backward tumble -> flat sprawled floor flop!
+      const isAir = !grounded && (groundBelowY === null || position.y - groundBelowY > 0.25);
+      const airSpin = isAir ? Math.min(1.65, t * 4.8) : 0;
+      const targetPitchX = isAir
+        ? -1.25 - airSpin * 0.45
+        : -Math.PI * 0.48 + Math.abs(flopOsc) * 0.14;
+      const targetRollZ = isAir
+        ? Math.sin(t * 7.5) * 0.55
+        : (0.28 + flopCos * 0.24) * (speedFactor > 0.25 ? 1.2 : 0.85);
+      const targetHipsY = isAir ? 0.68 : 0.26 + Math.abs(flopOsc) * 0.08;
+
+      rig.group.scale.set(1, 1, 1);
+      rig.hips.position.set(0, 0.74 + (targetHipsY - 0.74) * smoothBlend, 0);
+      rig.hips.rotation.x = targetPitchX * smoothBlend;
+      rig.hips.rotation.z = targetRollZ * smoothBlend;
+
+      // Limp floppy torso & lolling head
+      rig.torso.rotation.x = (-0.18 + flopOsc * 0.28) * smoothBlend;
+      rig.torso.rotation.y = (0.32 * flopCos) * smoothBlend;
+      rig.torso.rotation.z = (-0.22 + flopOsc * 0.22) * smoothBlend;
+      rig.head.rotation.x = (0.38 + flopCos * 0.32) * smoothBlend;
+      rig.head.rotation.y = (0.45 * Math.sin(t * 4.2)) * smoothBlend;
+      rig.head.rotation.z = (0.48 + flopOsc * 0.26) * smoothBlend;
+      rig.hairBounceGroup.position.y = 0.03 * smoothBlend;
+
+      // Flung-out ragdoll arms (strictly outward Z via XZY order so zero head/torso clipping!)
+      rig.leftShoulder.rotation.x = (-2.35 + flopOsc * 0.68 + speedFactor * 0.35) * smoothBlend;
+      rig.rightShoulder.rotation.x = (-1.65 - flopCos * 0.72 - speedFactor * 0.25) * smoothBlend;
+      rig.leftShoulder.rotation.z = -(0.68 + Math.abs(flopCos) * 0.38) * smoothBlend - 0.12 * (1 - smoothBlend);
+      rig.rightShoulder.rotation.z = (0.82 + Math.abs(flopOsc) * 0.38) * smoothBlend + 0.12 * (1 - smoothBlend);
+      rig.leftForearm.rotation.x = (-0.52 + flopCos * 0.42) * smoothBlend;
+      rig.rightForearm.rotation.x = (-0.68 - flopOsc * 0.44) * smoothBlend;
+
+      // Splayed limp ragdoll legs & knees
+      rig.leftHip.rotation.x = (0.28 + flopCos * 0.45) * smoothBlend;
+      rig.rightHip.rotation.x = (-0.36 - flopOsc * 0.48) * smoothBlend;
+      rig.leftHip.rotation.z = -0.34 * smoothBlend;
+      rig.rightHip.rotation.z = 0.38 * smoothBlend;
+      rig.leftShin.rotation.x = (0.64 + Math.abs(flopOsc) * 0.45) * smoothBlend;
+      rig.rightShin.rotation.x = (0.86 + Math.abs(flopCos) * 0.42) * smoothBlend;
+
+      if (rig.backHairSway) {
+        rig.backHairSway.rotation.x = (0.55 + flopOsc * 0.25) * smoothBlend;
+        rig.backHairSway.rotation.z = (0.3 * flopCos) * smoothBlend;
+      }
+
+      if (this.hurtFlash > 0) {
+        this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+        rig.primaryFlashMat.emissive.set(this.hurtFlash > 0 ? '#ef4444' : '#000000');
+        rig.primaryFlashMat.emissiveIntensity = this.hurtFlash > 0 ? 0.95 : 0;
+      }
+
+      if (groundBelowY !== null && !this.firstPersonHidden) {
+        const dist = Math.max(0, position.y - groundBelowY);
+        const s = Math.max(0.55, 1.35 - dist * 0.06);
+        this.shadowIndicator.visible = true;
+        this.shadowIndicator.position.set(position.x, groundBelowY + 0.025, position.z);
+        this.shadowIndicator.scale.set(s, s, s);
+      } else {
+        this.shadowIndicator.visible = false;
+      }
+      return;
+    } else if (this.wasRagdolled) {
+      this.wasRagdolled = false;
+      this.ragdollTimer = 0;
+      rig.hips.rotation.x = 0;
+      rig.hips.rotation.y = 0;
+      rig.hips.rotation.z = 0;
+      rig.torso.rotation.z = 0;
+      rig.head.rotation.z = 0;
+      rig.leftHip.rotation.z = 0;
+      rig.rightHip.rotation.z = 0;
     }
 
     this.smoothSpeed += (horizontalSpeed - this.smoothSpeed) * smoothLerp;

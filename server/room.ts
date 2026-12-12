@@ -98,6 +98,7 @@ export class Runner {
   player=new PlayerController(); map=world(); input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
   equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=0; swing=0; hit=0; pull=0;
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; isBot=false;
+  ragdoll=0; slapActive=0;
   portalCooldown=0; shiftLock=false;
   last=performance.now(); paused=false; lastUse=0; events:PlayerEvents;
   constructor(public id:string,public name:string,public skin:'boy'|'girl',public economy:Economy,public send:(msg:unknown)=>void,skipSync=false){
@@ -150,7 +151,7 @@ export class Runner {
       return;
     }
     if(this.paused)return;
-    if(this.shocked>0)return;
+    if(this.shocked>0||this.ragdoll>0)return;
     if(m.type==='enter'&&atGate(this.pos)){this.travel(true);return;}
     if(m.type==='leave'&&arena(this.pos)){this.travel(false);return;}
     if(m.type==='devCoins'&&process.env.NODE_ENV!=='production'){
@@ -249,36 +250,73 @@ export class Runner {
         this.note('taserAim');
       }
     }else{
-      // Always play full-body Slap Swing animation & swoosh even when no player is nearby!
+      // Full-body Slap Glove Swing with live 0.42s physical touch/contact hitbox!
       this.swing++;
-      if(!arena(this.pos)){
-        this.cooldown=0.55;
-        this.note('slapSwing');
-        return;
-      }
-      if(this.safe){
-        this.cooldown=0.55;
-        this.note('slapSwing');
-        return;
-      }
-      const target=others.filter(o=>o!==this&&!o.safe&&o.player.position.distanceTo(this.player.position)<3.4)
-        .sort((a,b)=>a.player.position.distanceTo(this.player.position)-b.player.position.distanceTo(this.player.position))[0];
-      if(!target){
-        this.cooldown=0.55;
-        this.note('slapSwing');
-        return;
-      }
-      this.cooldown=4;target.shield=target.isBot?1.6:7;target.hit++;target.stop();
-      const push=target.player.position.clone().sub(this.player.position);push.y=0;
-      if(push.lengthSq()<.01)push.z=-1;
-      target.player.velocity.copy(push.normalize().multiplyScalar(10));target.player.velocity.y=6;target.player.grounded=false;
-      this.note('slap');target.note('hit');
+      this.cooldown=0.65;
+      this.note('slapSwing');
+      if(!arena(this.pos)||this.safe)return;
+      this.slapActive=0.42;
+      this.checkSlapContact(others);
     }
   }
-  tick(t:number){
+  /**
+   * True Slap-Glove Contact Detection:
+   * Player must physically reach & touch the other player with the Slap Tool during the swing arc!
+   * On contact, launches the victim and triggers a 2.0-second physical Ragdoll tumble.
+   */
+  private checkSlapContact(others:Runner[]){
+    if(this.slapActive<=0||this.safe||!arena(this.pos))return;
+    const p=this.player.position;
+    const fwdX=Math.sin(this.player.facingYaw);
+    const fwdZ=Math.cos(this.player.facingYaw);
+    // World position of the extended Slap Glove in front of the player
+    const gloveX=p.x+fwdX*1.05;
+    const gloveZ=p.z+fwdZ*1.05;
+
+    let best:Runner|undefined;
+    let bestDist=Infinity;
+    for(const o of others){
+      if(o===this||o.safe||o.ragdoll>0)continue;
+      const op=o.player.position;
+      if(Math.abs(op.y-p.y)>1.85)continue;
+      const dxBody=op.x-p.x;
+      const dzBody=op.z-p.z;
+      const bodyDist=Math.hypot(dxBody,dzBody);
+      const gloveDist=Math.hypot(op.x-gloveX,op.z-gloveZ);
+      // Must actually touch with the extended slap glove (<= 1.28m) OR close body contact (<= 1.38m)
+      const inFront=bodyDist<0.01?1:(dxBody*fwdX+dzBody*fwdZ)/bodyDist;
+      const touched=(gloveDist<=1.28&&inFront>=-0.05)||bodyDist<=1.38;
+      if(touched&&gloveDist<bestDist){
+        bestDist=gloveDist;
+        best=o;
+      }
+    }
+    if(!best)return;
+
+    this.slapActive=0;
+    this.cooldown=4;
+    best.ragdoll=2.0; // 2.0-second physical ragdoll!
+    best.shield=best.isBot?2.5:7;
+    best.hit++;
+    best.stop();
+    const push=best.player.position.clone().sub(p);
+    push.y=0;
+    if(push.lengthSq()<0.01)push.set(fwdX,0,fwdZ);
+    best.player.velocity.copy(push.normalize().multiplyScalar(13.5));
+    best.player.velocity.y=7.6;
+    best.player.grounded=false;
+    this.note('slap');
+    best.note('hit');
+  }
+  tick(t:number,others:Runner[]=[]){
     this.map.advance(t);const p=this.player;
     this.cooldown=Math.max(0,this.cooldown-step);this.shield=Math.max(0,this.shield-step);
     this.shocked=Math.max(0,this.shocked-step);this.shockShield=Math.max(0,this.shockShield-step);
+    this.ragdoll=Math.max(0,this.ragdoll-step);
+    if(this.slapActive>0){
+      this.slapActive=Math.max(0,this.slapActive-step);
+      if(this.slapActive>0&&this.equipped==='slap')this.checkSlapContact(others);
+    }
     if(this.zapTimer>0){this.zapTimer=Math.max(0,this.zapTimer-step);if(this.zapTimer===0)this.zapTarget=null;}
     this.portalCooldown=Math.max(0,this.portalCooldown-step);
     if(performance.now()-this.last>600&&!this.paused){this.input=empty();this.paused=true;this.stop();}
@@ -287,6 +325,32 @@ export class Runner {
         p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;
         p.velocity.y-=32*step;p.position.addScaledVector(p.velocity,step);
         p.grounded=p.position.y<=0;if(p.grounded){p.position.y=0;p.velocity.y=0;}
+        this.input.jumpJustPressed=false;
+        return;
+      }
+      if(this.ragdoll>0){
+        // Real 2.0-second Ragdoll tumble, bounce & slide physics inside the Glass Slap Room!
+        const damp=Math.exp(-(p.grounded?3.4:0.4)*step);
+        p.velocity.x*=damp;p.velocity.z*=damp;
+        p.velocity.y-=32*step;
+        p.position.addScaledVector(p.velocity,step);
+        const edge=courtHalf-.55;
+        if(p.position.x<courtX-edge){p.position.x=courtX-edge;p.velocity.x=Math.abs(p.velocity.x)*0.55;}
+        else if(p.position.x>courtX+edge){p.position.x=courtX+edge;p.velocity.x=-Math.abs(p.velocity.x)*0.55;}
+        if(p.position.z<-edge){p.position.z=-edge;p.velocity.z=Math.abs(p.velocity.z)*0.55;}
+        else if(p.position.z>edge){p.position.z=edge;p.velocity.z=-Math.abs(p.velocity.z)*0.55;}
+        if(p.position.y<=0){
+          p.position.y=0;
+          if(p.velocity.y<-3.2){
+            p.velocity.y=-p.velocity.y*0.36;
+            p.grounded=false;
+          }else{
+            p.velocity.y=0;
+            p.grounded=true;
+          }
+        }else{
+          p.grounded=false;
+        }
         this.input.jumpJustPressed=false;
         return;
       }
@@ -307,10 +371,10 @@ export class Runner {
       }
       return;
     }
-    if(this.shocked>0){
-      // Electrocuted freeze (2.5s): hold position cleanly on current platform with zero input!
+    if(this.shocked>0||this.ragdoll>0){
+      // Electrocuted freeze or Ragdoll tumble: disable walk input cleanly!
       this.stop();
-      p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;
+      if(this.shocked>0){p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;}
       p.step(step,empty(),this.yaw,this.map.shapes,'checkpoint',this.events);
       this.input.jumpJustPressed=false;
       return;
@@ -352,7 +416,9 @@ export class Runner {
   }
   avatar():Avatar{const p=this.player;return {id:this.id,name:this.name,skin:this.skin,p:this.pos,v:p.velocity.toArray(),yaw:p.facingYaw,ground:p.grounded,climbing:p.isClimbing,
     equipped:this.equipped,anchor:this.anchor?.toArray()??null,flying:this.flying,swing:this.swing,hit:this.hit,safe:this.safe,
-    shocked:this.shocked>0?Number(this.shocked.toFixed(2)):0,zapTarget:this.zapTarget};}
+    shocked:this.shocked>0?Number(this.shocked.toFixed(2)):0,
+    ragdoll:this.ragdoll>0?Number(this.ragdoll.toFixed(2)):0,
+    zapTarget:this.zapTarget};}
 }
 
 export class BotRunner extends Runner {
@@ -414,6 +480,7 @@ export class BotRunner extends Runner {
     this.stop();
     this.shocked=0;
     this.shockShield=0;
+    this.ragdoll=0;
     this.shield=0;
     this.home.set(tx,ty,tz);
     this.player.position.set(tx,ty,tz);
@@ -424,12 +491,12 @@ export class BotRunner extends Runner {
     this.player.activeLadder=null;
     this.player.facingYaw=Math.atan2(caller.player.position.x-tx,caller.player.position.z-tz);
   }
-  stepAI(t:number){
+  stepAI(t:number,others:Runner[]=[]){
     this.last=performance.now();
     this.paused=false;
-    if(this.shocked>0){
+    if(this.shocked>0||this.ragdoll>0){
       this.input=empty();
-      this.tick(t);
+      this.tick(t,others);
       return;
     }
     this.input=empty();
@@ -515,9 +582,10 @@ export function attachRoom(server:Server,economy:Economy,options?:{bots?:boolean
   const timer=setInterval(()=>{
     const now=performance.now();acc+=Math.min(.1,(now-last)/1000);last=now;
     while(acc>=step){acc-=step;time+=step;ticks++;
-      for(const [ws,r] of clients){try{if(now-r.last>30000)ws.terminate();else r.tick(time)}catch(e){console.error(e);ws.terminate();clients.delete(ws)}}
+      const runners=allRunners();
+      for(const [ws,r] of clients){try{if(now-r.last>30000)ws.terminate();else r.tick(time,runners)}catch(e){console.error(e);ws.terminate();clients.delete(ws)}}
       if(clients.size){
-        for(const b of bots){try{b.stepAI(time)}catch(e){console.error(e)}}
+        for(const b of bots){try{b.stepAI(time,runners)}catch(e){console.error(e)}}
       }
       if(ticks%5||!clients.size)continue;
       const players=allRunners().map(r=>r.avatar());

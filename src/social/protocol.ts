@@ -69,6 +69,7 @@ export interface Avatar {
   hit: number;
   safe: boolean;
   shocked?: number; // Remaining seconds frozen by Electric Taser (0..2.5)
+  ragdoll?: number; // Remaining seconds ragdolled by Slap Tool contact (0..2.0)
   zapTarget?: XYZ | null; // Live crackling taser lightning bolt endpoint
 }
 
