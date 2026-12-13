@@ -88,6 +88,10 @@ function resolveLeaderboardApiUrl(adapter: PlatformAdapter): string | null {
   if (import.meta.env.DEV) {
     return `${location.protocol}//${location.hostname}:8787`;
   }
+  // When hosted directly on our own domain (e.g. https://towerofascent.site), use same-origin API & WebSocket!
+  if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
+    return window.location.origin;
+  }
   return null;
 }
 

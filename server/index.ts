@@ -1,6 +1,6 @@
 import http from 'node:http';
-import {mkdirSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {existsSync, mkdirSync, readFileSync, statSync} from 'node:fs';
+import {extname, join, resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {attachRoom} from './room';
 import {Economy} from './economy';
@@ -23,6 +23,58 @@ function resolveCorsOrigin(req: http.IncomingMessage): string {
 
 const engine = new LeaderboardEngine(loadPersistedRecords());
 let roomManagerRef: ReturnType<typeof attachRoom>['manager'] | null = null;
+
+const DIST_DIR = resolve(process.cwd(), 'dist');
+const HAS_DIST = existsSync(join(DIST_DIR, 'index.html'));
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.ttf': 'font/ttf',
+  '.woff2': 'font/woff2',
+  '.glb': 'model/gltf-binary',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function tryServeStatic(pathname: string, res: http.ServerResponse): boolean {
+  if (!HAS_DIST) return false;
+  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  const full = resolve(DIST_DIR, rel);
+  if (!full.startsWith(DIST_DIR)) return false;
+  let target = full;
+  if (!existsSync(target) || statSync(target).isDirectory()) {
+    if (pathname.startsWith('/api/') || pathname.includes('.')) return false;
+    target = join(DIST_DIR, 'index.html');
+    if (!existsSync(target)) return false;
+  }
+  const ext = extname(target).toLowerCase();
+  const mime = MIME_TYPES[ext] || 'application/octet-stream';
+  const isHashedAsset = rel.startsWith('assets/');
+  const cacheControl =
+    ext === '.html'
+      ? 'no-cache, no-store, must-revalidate'
+      : isHashedAsset
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=86400';
+  const buf = readFileSync(target);
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Content-Length': String(buf.length),
+    'Cache-Control': cacheControl,
+  });
+  res.end(buf);
+  return true;
+}
 
 function sendJson(
   req: http.IncomingMessage,
@@ -78,7 +130,16 @@ const server = http.createServer(async (req, res) => {
   const pathname = parsedUrl.pathname;
 
   try {
-    if (req.method === 'GET' && (pathname === '/' || pathname === '/api/health')) {
+    if (req.method === 'GET' && pathname === '/api/health') {
+      return sendJson(req, res, 200, {
+        ok: true,
+        service: 'tower-of-ascent-online',
+        wsPath: '/world',
+        healthPath: '/api/health',
+      });
+    }
+
+    if (req.method === 'GET' && pathname === '/' && !HAS_DIST) {
       return sendJson(req, res, 200, {
         ok: true,
         service: 'tower-of-ascent-online',
@@ -143,6 +204,10 @@ const server = http.createServer(async (req, res) => {
         savePersistedRecords(engine.getRecords());
       }
       return sendJson(req, res, result.ok ? 200 : 400, result);
+    }
+
+    if (req.method === 'GET' && tryServeStatic(pathname, res)) {
+      return;
     }
 
     return sendJson(req, res, 404, { ok: false, error: 'NOT_FOUND' });

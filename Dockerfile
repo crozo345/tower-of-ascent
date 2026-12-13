@@ -1,19 +1,29 @@
-# Tower of Ascent — Production 24/7 Real-Time Multiplayer & Leaderboard Server
-# Optimized for ClawCloud Run (Docker + Persistent /data Volume, Node.js 24 built-in SQLite)
+# Tower of Ascent — Production Full-Stack Game + 24/7 Real-Time Multiplayer Server
+# Stage 1: Build optimized production WebGL frontend (dist/)
+FROM node:24-slim AS builder
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json vite.config.ts index.html ./
+COPY public ./public
+COPY src ./src
+RUN npm run build
+
+# Stage 2: Lightweight production runtime (Node.js 24 built-in SQLite + static dist/ + WS multiplayer)
 FROM node:24-slim
 
 WORKDIR /app
 
-# Install production runtime dependencies only (tsx, ws, three)
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy only backend server code and shared gameplay/protocol modules
 COPY tsconfig.json ./
 COPY server ./server
 COPY src ./src
+COPY --from=builder /app/dist ./dist
 
-# Persistent volume directory for players.sqlite and leaderboard.json (mounted via Railway / Docker Volume)
+# Persistent volume directory for players.sqlite and leaderboard.json (mounted via Railway Volume)
 RUN mkdir -p /data
 
 ENV NODE_ENV=production \
