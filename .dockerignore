@@ -2,7 +2,9 @@ node_modules
 dist
 dist-crazygames
 dist-poki
-public
+CrazyGames_Upload
+TowerOfAscent_Trailer
+pre-blender-source.zip
 .git
 .env
 .env.*
