@@ -9,7 +9,10 @@ interface PokiSDKGlobal {
   gameLoadingFinished?: () => void;
   gameplayStart?: () => void;
   gameplayStop?: () => void;
-  commercialBreak?: () => Promise<void>;
+  commercialBreak?: (onStart?: () => void) => Promise<void>;
+  rewardedBreak?: (onStart?: () => void) => Promise<boolean>;
+  shareableURL?: (params: Record<string, string>) => Promise<string>;
+  getURLParam?: (key: string) => string | null;
 }
 
 declare global {
@@ -103,11 +106,55 @@ export class PokiAdapter implements PlatformAdapter {
   }
 
   public supportsRewardedAds(): boolean {
-    return false;
+    return typeof this.sdk?.rewardedBreak === 'function';
   }
 
   public async requestRewardedAd(): Promise<boolean> {
-    return false;
+    const sdk = this.sdk;
+    if (!sdk || typeof sdk.rewardedBreak !== 'function') return false;
+
+    this.gameplayStop();
+    this.hooks.onMuteRequested?.(true);
+    try {
+      const granted = await sdk.rewardedBreak(() => {
+        this.hooks.onMuteRequested?.(true);
+      });
+      return Boolean(granted);
+    } catch {
+      return false;
+    } finally {
+      this.hooks.onMuteRequested?.(false);
+    }
+  }
+
+  public getInviteRoomId(): string | null {
+    try {
+      const fromSdk = this.sdk?.getURLParam?.('room')?.trim();
+      if (fromSdk) return fromSdk.toUpperCase();
+    } catch {
+      // Ignore
+    }
+    if (typeof window === 'undefined') return null;
+    try {
+      const q = new URLSearchParams(window.location.search).get('room')?.trim();
+      return q ? q.toUpperCase() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public createInviteLink(roomCode: string): string {
+    const clean = roomCode.trim().toUpperCase();
+    if (typeof window !== 'undefined') {
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('room', clean);
+        return u.toString();
+      } catch {
+        // Fallback
+      }
+    }
+    return `https://towerofascent.site/?room=${encodeURIComponent(clean)}`;
   }
 
   public async requestCommercialBreak(): Promise<void> {

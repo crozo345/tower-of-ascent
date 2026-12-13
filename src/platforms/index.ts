@@ -21,7 +21,9 @@ export function createPlatformAdapter(
     return new CrazyGamesAdapter();
   }
   if (target === 'poki') {
-    const pokiApproved = Boolean(import.meta.env.VITE_POKI_APPROVED_API_URL);
+    const pokiApproved = Boolean(
+      import.meta.env.VITE_POKI_APPROVED_API_URL || import.meta.env.VITE_WORLD_URL
+    );
     return new PokiAdapter(pokiApproved);
   }
   return new StandaloneAdapter();
