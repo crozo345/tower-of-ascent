@@ -163,7 +163,7 @@ it('enforces unique English PlayerXXXXX default names and rejects duplicate or n
   db.db.close();
 });
 
-it('spawns online test bots (Lobby + Slap Room), allows summoning and zapping/slapping them',async()=>{
+it('spawns natural multi-personality bots in empty public lobbies without BOT labels and scales them cleanly',async()=>{
   const db=new Economy(':memory:'),http=createServer();
   attachRoom(http,db,{bots:true});
   http.listen(0,'127.0.0.1');await once(http,'listening');
@@ -176,18 +176,17 @@ it('spawns online test bots (Lobby + Slap Room), allows summoning and zapping/sl
   });
   try{
     await once(client,'open');
-    client.send(JSON.stringify({type:'join',name:'Tester01'}));
-    const snap=await wait(f=>f.players.some(p=>p.name==='Bot_Maya')&&f.players.some(p=>p.name==='Bot_Leo'));
-    expect(snap.players.length).toBe(3);
-
-    // Call Bot summons Bot_Maya directly in front of the player!
-    client.send(JSON.stringify({type:'callBot'}));
-    const afterCall=await wait(f=>{
-      const me=f.players.find(p=>p.id===f.id);
-      const bot=f.players.find(p=>p.name==='Bot_Maya');
-      return !!me&&!!bot&&Math.hypot(me.p[0]-bot.p[0],me.p[2]-bot.p[2])<4.5;
-    });
-    expect(afterCall.players.some(p=>p.name==='Bot_Maya')).toBe(true);
+    client.send(JSON.stringify({type:'join',name:'Tester01',skinId:'gold',showHalo:true}));
+    const snap=await wait(f=>f.players.length===7);
+    // 1 human + 6 distinct natural-name AI characters
+    expect(snap.players.length).toBe(7);
+    // ZERO "BOT" labels exposed in any display name!
+    for(const pl of snap.players){
+      expect(pl.name.toLowerCase()).not.toContain('bot');
+      expect(typeof pl.skinId).toBe('string');
+    }
+    const distinctSkins=new Set(snap.players.map(p=>p.skinId));
+    expect(distinctSkins.size).toBeGreaterThanOrEqual(4);
   }finally{client.terminate();http.close();await once(http,'close');db.db.close();}
 });
 

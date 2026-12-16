@@ -24,6 +24,7 @@ import {
 } from '../src/social/protocol';
 import {Economy} from './economy';
 import {GameRoom, RoomManager, type RoomManagerOptions} from './roomManager';
+import {BotBrain, type BotRosterProfile} from './botAI';
 
 const specs=buildAllFloorDefinitions().flatMap(f=>f.obstacles.map(o=>({...o,floorIndex:f.floorIndex})));
 const step=1/120;
@@ -110,6 +111,7 @@ export class Runner {
   player=new PlayerController(); map:ObstacleWorld; input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
   equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=0; swing=0; hit=0; pull=0;
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; isBot=false;
+  skinId='classic'; showHalo=true;
   ragdoll=0; slapActive=0;
   portalCooldown=0; shiftLock=false;
   clientAuth=false;
@@ -151,7 +153,7 @@ export class Runner {
   restart(){this.stop();this.player.resetRun();this.sync();}
   get pos(){return this.player.position.toArray() as [number,number,number]}
   get safe(){return this.paused||this.shield>0||!arena(this.pos)}
-  private travel(enter:boolean){
+  protected travel(enter:boolean){
     this.stop();this.input=empty();this.shield=enter?2:0;this.portalCooldown=1.8;
     const p=this.player;
     p.velocity.set(0,0,0);p.grounded=true;p.groundCollider=null;p.isClimbing=false;p.activeLadder=null;
@@ -159,6 +161,17 @@ export class Runner {
     p.currentFloor=0;p.groundBelowY=0;
     this.send({type:'teleport',p:p.position.toArray(),yaw:p.facingYaw});
     this.note(enter?'enterArena':'leaveArena');
+  }
+  protected triggerSlapSwing(others:Runner[]){
+    if(this.paused||this.shocked>0||this.ragdoll>0||this.cooldown>0)return;
+    if(this.equipped!=='slap')return;
+    this.lastUse=performance.now();
+    this.swing++;
+    this.cooldown=0.65;
+    this.note('slapSwing');
+    if(!arena(this.pos)||this.safe)return;
+    this.slapActive=0.42;
+    this.checkSlapContact(others);
   }
   message(m:Record<string,unknown>,others:Runner[]){
     if(m.type==='state'){
@@ -567,7 +580,7 @@ export class Runner {
     }
     this.input.jumpJustPressed=false;
   }
-  avatar():Avatar{const p=this.player;return {id:this.id,name:this.name,skin:this.skin,p:this.pos,v:p.velocity.toArray(),yaw:p.facingYaw,ground:p.grounded,climbing:p.isClimbing,
+  avatar():Avatar{const p=this.player;return {id:this.id,name:this.name,skin:this.skin,skinId:this.skinId,showHalo:this.showHalo,p:this.pos,v:p.velocity.toArray(),yaw:p.facingYaw,ground:p.grounded,climbing:p.isClimbing,
     equipped:this.equipped,anchor:this.anchor?.toArray()??null,flying:this.flying,swing:this.swing,hit:this.hit,safe:this.safe,
     shocked:this.shocked>0?Number(this.shocked.toFixed(2)):0,
     ragdoll:this.ragdoll>0?Number(this.ragdoll.toFixed(2)):0,
@@ -575,109 +588,54 @@ export class Runner {
 }
 
 export class BotRunner extends Runner {
-  home:V;
-  patrolRadius:number;
-  phase:number;
-  hopTimer:number;
-  mode:'lobby'|'arena';
+  public readonly brain:BotBrain;
+  public readonly profile:BotRosterProfile;
   constructor(
-    id:string,
-    name:string,
-    skin:'boy'|'girl',
+    profile:BotRosterProfile,
     economy:Economy,
     sharedWorld:ObstacleWorld,
-    home:V,
-    patrolRadius:number,
-    mode:'lobby'|'arena',
-    phase=0
+    seedOffset=0
   ){
-    super(id,name,skin,economy,()=>{},true,sharedWorld);
+    super(profile.id,profile.name,profile.skin,economy,()=>{},true,sharedWorld);
     this.isBot=true;
-    this.home=home.clone();
-    this.patrolRadius=patrolRadius;
-    this.mode=mode;
-    this.phase=phase;
-    this.hopTimer=2.0+phase;
-    this.player.position.copy(home);
+    this.profile=profile;
+    this.skinId=profile.skinId;
+    this.showHalo=profile.showHalo;
+    this.brain=new BotBrain(profile,this.map.shapes,seedOffset);
+    this.player.position.set(...profile.startPos);
     this.player.velocity.set(0,0,0);
     this.player.grounded=true;
-    this.player.facingYaw=mode==='arena'?Math.PI/2:0;
-  }
-  summonNear(caller:Runner){
-    const fwdX=Math.sin(caller.yaw);
-    const fwdZ=Math.cos(caller.yaw);
-    const inGlass=arena(caller.pos);
-    let tx=caller.player.position.x+fwdX*3.2;
-    let ty=caller.player.position.y;
-    let tz=caller.player.position.z+fwdZ*3.2;
-    if(inGlass){
-      const edge=courtHalf-2.2;
-      tx=courtX+Math.max(-edge,Math.min(edge,tx-courtX));
-      tz=Math.max(-edge,Math.min(edge,tz));
-      ty=0;
-      this.mode='arena';
-      this.patrolRadius=2.6;
-    }else{
-      if(ty<2.5){
-        const r=Math.hypot(tx,tz);
-        if(r>10){tx=(tx/r)*10;tz=(tz/r)*10;}
-        ty=0.55;
-        this.patrolRadius=2.4;
-      }else{
-        // On elevated parkour platforms, stand right next to the caller without walking off the edge!
-        tx=caller.player.position.x+fwdX*1.6;
-        tz=caller.player.position.z+fwdZ*1.6;
-        this.patrolRadius=0;
-      }
-      this.mode='lobby';
+    this.player.facingYaw=profile.startArea==='arena'?Math.PI/2:Math.PI;
+    this.yaw=this.player.facingYaw;
+    if(profile.startArea==='arena'&&profile.personality==='troll'){
+      this.equipped='slap';
     }
-    this.stop();
-    this.shocked=0;
-    this.shockShield=0;
-    this.ragdoll=0;
-    this.shield=0;
-    this.home.set(tx,ty,tz);
-    this.player.position.set(tx,ty,tz);
-    this.player.velocity.set(0,0,0);
-    this.player.grounded=true;
-    this.player.groundCollider=null;
-    this.player.isClimbing=false;
-    this.player.activeLadder=null;
-    this.player.facingYaw=Math.atan2(caller.player.position.x-tx,caller.player.position.z-tz);
+    // Fair multiplayer isolation: bots NEVER mutate persistent SQLite Economy or fabricate leaderboards!
+    this.events={
+      onJump:()=>{},
+      onLand:()=>{},
+      onBounce:()=>{},
+      onWallBump:()=>{},
+      onLadderStep:()=>{},
+      onCheckpoint:()=>{},
+      onFallRespawn:()=>{this.stop();},
+      onCollectCoin:c=>{c.collected=false;c.active=true;},
+      onVictory:()=>{this.stop();this.player.resetRun();this.brain.navIndex=1;},
+    };
   }
   stepAI(t:number,others:Runner[]=[]){
     this.last=performance.now();
     this.paused=false;
-    if(this.shocked>0||this.ragdoll>0){
-      this.input=empty();
-      this.tick(t,others);
-      return;
-    }
-    this.input=empty();
-    if(this.patrolRadius>0.2){
-      const angle=t*0.58+this.phase;
-      const gx=this.home.x+Math.cos(angle)*this.patrolRadius;
-      const gz=this.home.z+Math.sin(angle)*this.patrolRadius;
-      const dx=gx-this.player.position.x;
-      const dz=gz-this.player.position.z;
-      if(dx*dx+dz*dz>0.18){
-        this.yaw=Math.atan2(dx,dz);
-        this.input.moveZ=0.68;
-      }
-    }
-    this.hopTimer-=step;
-    if(this.hopTimer<=0){
-      this.hopTimer=3.2+((Math.sin(t*3+this.phase)+1)*0.9);
-      this.input.jumpJustPressed=true;
-      this.input.jumpPressed=true;
-    }
-    this.tick(t);
-    // Recover gracefully if bot falls far below home anchor
-    if(!arena(this.pos)&&this.player.position.y<this.home.y-7){
-      this.player.position.copy(this.home);
-      this.player.velocity.set(0,0,0);
-      this.player.grounded=true;
-    }
+    this.brain.update(
+      this,
+      step,
+      t,
+      others,
+      (targets)=>this.triggerSlapSwing(targets),
+      ()=>this.travel(true),
+      ()=>this.travel(false)
+    );
+    this.tick(t,others);
   }
 }
 
@@ -733,11 +691,6 @@ export function attachRoom(
         if(currentRoom){
           const runner=currentRoom.clients.get(ws);
           if(!runner)return;
-          if(m.type==='callBot'&&currentRoom.botsVisible&&currentRoom.bots.length>0){
-            currentRoom.bots[0].summonNear(runner);
-            runner.note('botCalled');
-            return;
-          }
           return runner.message(m,currentRoom.activeRunners());
         }
         if(m.type!=='join')return ws.close(1008);
@@ -786,6 +739,8 @@ export function attachRoom(
         const activeNames=new Set(targetRoom.activeRunners().map(r=>r.name.toLowerCase()));
         const name=economy.ensureName(identity.id,typeof m.name==='string'?m.name:undefined,activeNames);
         const runner=new Runner(identity.id,name,m.skin==='girl'?'girl':'boy',economy,send,false,targetRoom.world);
+        if(typeof m.skinId==='string'&&m.skinId.trim())runner.skinId=m.skinId.trim().slice(0,16);
+        if(typeof m.showHalo==='boolean')runner.showHalo=m.showHalo;
         targetRoom.addClient(ws,runner);
         if(targetRoom.hostId===runner.id)targetRoom.hostName=runner.name;
         socketRoom.set(ws,targetRoom);

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {CharacterMesh} from '../game/CharacterMesh';
+import {CHARACTER_SKINS} from '../game/constants';
 import type {BuiltTower} from '../game/TowerBuilder';
 import type {PlayerController,PlayerEvents} from '../game/PlayerController';
 import type {InputState} from '../types/game';
@@ -13,12 +14,28 @@ class Visual {
   private handPoint=new T.Vector3();
   private smoothSpeed=0;
   private smoothVy=0;
+  private skinId='';
+  private showHalo=true;
+  private lodToggle=false;
   rig:CharacterMesh; label?:T.Sprite; labelName=''; hand?:T.Group; carpet?:T.Group; rope?:T.Line; zapCyan?:T.Line; zapYellow?:T.Line;
   equipped:Item|null=null; swing=0;hit=0;animation=0;local:boolean;
   carpetPitch=0; carpetRoll=0; prevYaw=0;
   constructor(scene:T.Scene,a:Avatar,local?:CharacterMesh){
-    this.local=!!local;this.rig=local??new CharacterMesh(scene,a.skin);
-    if(!local){this.rig.root.position.fromArray(a.p);this.labelName=a.name;this.label=plaque(a.name);this.label.position.y=2.5;this.rig.root.add(this.label);}
+    this.local=!!local;
+    if(local){
+      this.rig=local;
+    }else{
+      const resolvedSkin=CHARACTER_SKINS.find(s=>s.id===a.skinId)??CHARACTER_SKINS[0];
+      this.skinId=resolvedSkin.id;
+      this.showHalo=a.showHalo!==false;
+      this.rig=new CharacterMesh(scene,a.skin,resolvedSkin);
+      this.rig.applySkin(resolvedSkin,this.showHalo);
+      this.rig.root.position.fromArray(a.p);
+      this.labelName=a.name;
+      this.label=plaque(a.name);
+      this.label.position.y=2.5;
+      this.rig.root.add(this.label);
+    }
   }
   clear(){if(this.hand)release(this.hand);if(this.carpet)release(this.carpet);
     if(this.rope){this.rope.geometry.dispose();(this.rope.material as T.Material).dispose();this.rope.removeFromParent();}
@@ -27,25 +44,46 @@ class Visual {
     this.hand=this.carpet=this.rope=this.zapCyan=this.zapYellow=undefined;
   }
   dispose(){this.clear();if(this.label)release(this.label);if(!this.local)this.rig.dispose();}
-  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,localFlyingOverride?:boolean){
+  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,viewerPos:T.Vector3,localFlyingOverride?:boolean){
     const isFlying=this.local&&localFlyingOverride!==undefined?localFlyingOverride:a.flying;
     if(!this.local){
       if(this.labelName!==a.name){
         if(this.label)release(this.label);
         this.labelName=a.name;this.label=plaque(a.name);this.label.position.y=2.5;this.rig.root.add(this.label);
       }
+      const nextSkinId=a.skinId??'classic';
+      const nextHalo=a.showHalo!==false;
+      if(this.skinId!==nextSkinId||this.showHalo!==nextHalo){
+        const resolvedSkin=CHARACTER_SKINS.find(s=>s.id===nextSkinId)??CHARACTER_SKINS[0];
+        this.skinId=resolvedSkin.id;
+        this.showHalo=nextHalo;
+        this.rig.applySkin(resolvedSkin,this.showHalo);
+      }
       const pos=this.rig.root.position,goal=this.goal.fromArray(a.p);
       const extrapAge=Math.min(age,0.045);
       goal.x+=a.v[0]*extrapAge;goal.y+=a.v[1]*extrapAge;goal.z+=a.v[2]*extrapAge;
       const distSq=pos.distanceToSquared(goal);
       pos.lerp(goal,distSq>25?1:1-Math.exp(-dt*13));
+
+      // Distance-based visual LOD: hide far-away avatars (>95m) & halve animation cost for distant ones (45–95m)
+      const viewerDistSq=pos.distanceToSquared(viewerPos);
+      if(viewerDistSq>95*95){
+        this.rig.root.visible=false;
+        return;
+      }
+      this.rig.root.visible=true;
       const yaw=this.rig.root.rotation.y,delta=a.yaw-yaw;
       const facing=yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*16));
       const rawSpeed=Math.hypot(a.v[0],a.v[2]);
       const animBlend=1-Math.exp(-dt*12);
       this.smoothSpeed+=(rawSpeed-this.smoothSpeed)*animBlend;
       this.smoothVy+=(a.v[1]-this.smoothVy)*animBlend;
-      this.rig.update(dt,pos,facing,this.smoothSpeed,this.smoothVy,a.ground,a.ground?pos.y:null,a.climbing,this.smoothVy,this.smoothSpeed>8,false,isFlying,a.shocked??0,a.ragdoll??0);
+      this.lodToggle=!this.lodToggle;
+      if(viewerDistSq<=45*45||this.lodToggle){
+        this.rig.update(dt,pos,facing,this.smoothSpeed,this.smoothVy,a.ground,a.ground?pos.y:null,a.climbing,this.smoothVy,this.smoothSpeed>8,false,isFlying,a.shocked??0,a.ragdoll??0);
+      }else{
+        this.rig.root.rotation.y=facing;
+      }
     }
     if(this.equipped!==a.equipped){this.clear();this.equipped=a.equipped;
       if(a.equipped==='carpet'){this.carpet=toolModel('carpet');this.rig.root.add(this.carpet);}
@@ -162,6 +200,8 @@ export class World {
   private readonly url:string;
   private readonly playerName:string;
   private readonly playerSkin:string;
+  private readonly playerSkinId:string;
+  private readonly playerShowHalo:boolean;
   private readonly request?:JoinRequest;
   private readonly fx:(s:string)=>void;
   private socket!:WebSocket;private visuals=new Map<string,Visual>();private stall=shop();private scene:T.Scene;
@@ -181,9 +221,11 @@ export class World {
     skin:string,
     publish:(v:View)=>void,
     fx:(s:string)=>void,
-    request?:JoinRequest
+    request?:JoinRequest,
+    skinId='classic',
+    showHalo=true
   ){
-    this.url=url;this.playerName=name;this.playerSkin=skin;this.request=request;this.fx=fx;
+    this.url=url;this.playerName=name;this.playerSkin=skin;this.playerSkinId=skinId;this.playerShowHalo=showHalo;this.request=request;this.fx=fx;
     this.scene=scene;this.tower=tower;this.publish=publish;
     this.court.visible=false;
     scene.add(this.stall.g,this.court);
@@ -204,6 +246,8 @@ export class World {
           type:'join',
           name:this.playerName,
           skin:this.playerSkin,
+          skinId:this.playerSkinId,
+          showHalo:this.playerShowHalo,
           token:localStorage.getItem(key),
           mode:useReconnect?'join':(this.request?.mode??'public'),
           roomCode:useReconnect?activeCode:this.request?.roomCode,
@@ -380,11 +424,12 @@ export class World {
     return bestId;
   }
   draw(dt:number,rig:CharacterMesh){const f=this.view.frame;if(!f)return;
+    const viewerPos=this.renderPosition;
     for(const a of f.players){
       const isMe=a.id===f.id;
       let visual=this.visuals.get(a.id);
       if(!visual){visual=new Visual(this.scene,a,isMe?rig:undefined);this.visuals.set(a.id,visual);}
-      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,isMe?this.localFlying:undefined);
+      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,viewerPos,isMe?this.localFlying:undefined);
     }
   }
   tick(

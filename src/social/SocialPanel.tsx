@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,Bot,X,Share2,Check,DoorOpen,Lock,Globe,PlayCircle} from 'lucide-react';
+import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,X,Share2,Check,DoorOpen,Lock,Globe,PlayCircle} from 'lucide-react';
 import {items,prices,arena,atGate, type Item, type JoinErrorCode, type ShopItem} from './protocol';
 import type {World,View} from './World';
 import './social.css';
@@ -26,7 +26,6 @@ const messages:Record<string,string[]>={
   nameChanged:['Name saved!','تم حفظ الاسم!'],
   nameTaken:['Name taken','الاسم مستخدم'],
   nameInvalid:['3–16 English chars (A–Z, 0–9)','٣–١٦ حرفًا إنجليزيًا أو رقمًا'],
-  botCalled:['Bot summoned!','تم استدعاء البوت!'],
   adRewarded:['+50 Coins!','+٥٠ عملة!'],
   checkpoint:['Checkpoint saved','تم الحفظ'],
   summit:['Summit! Coins reset','القمة! تجددت العملات'],
@@ -164,8 +163,6 @@ export const SocialPanel = React.memo(function SocialPanel({
     window.setTimeout(()=>setInviteCopied(false),2000);
   };
 
-  const showCallBot = room ? (room.visibility==='public' && room.players<3) : true;
-
   return <div className="social">
     {(!f||error)&&<div className="modal-backdrop"><div className="modal-card" style={{display:'grid',gap:'12px',textAlign:'center',maxWidth:'380px'}}>
       <h2>{error?errorText(error):(ar?'جارٍ الدخول للغرفة...':'Joining room…')}</h2>
@@ -180,7 +177,7 @@ export const SocialPanel = React.memo(function SocialPanel({
           <Pencil size={15}/> {currentName||'Player'}
         </button>
         {room&&<button onClick={()=>setPanel('players')} title={ar?`الغرفة: ${room.name} (${room.code})`:`Room: ${room.name} (${room.code})`}>
-          {room.hasPassword?<Lock size={14}/>:<Globe size={14}/>} {room.code} · {room.players}/{room.maxPlayers}
+          {room.hasPassword?<Lock size={14}/>:<Globe size={14}/>} {room.code} · {f.players.length}/{room.maxPlayers}
         </button>}
         {!room&&<button onClick={()=>setPanel('players')}><Users size={18}/>{f.players.length}</button>}
         {room&&onCopyInvite&&<button className="social-invite-btn" onClick={handleInviteClick} title={ar?'نسخ رابط وكود الدعوة للأصدقاء':'Copy invite link for friends'}>
@@ -190,7 +187,6 @@ export const SocialPanel = React.memo(function SocialPanel({
           <DoorOpen size={16}/> {ar?'الغرف':'Rooms'}
         </button>}
         <button onClick={()=>setPanel('bag')}><Backpack size={18}/>{ar?'حقيبة':'Bag'}</button>
-        {showCallBot&&<button onClick={()=>world.send({type:'callBot'})} title={ar?'استدعاء بوت':'Call Bot'}><Bot size={15}/>{ar?'بوت':'Bot'}</button>}
         {import.meta.env.DEV&&<button onClick={()=>world.send({type:'devCoins'})} title={ar?'إضافة 500 عملة للتجربة':'Add 500 test coins'}><Coins size={16}/>+500</button>}
         {me&&(inside||atGate(me.p))&&<button onClick={()=>world.send({type:inside?'leave':'enter'})}>{inside?(ar?'عودة للوبي':'Exit arena'):(ar?'ادخل ساحة الكف':'Enter Slap Zone')}</button>}
         {f.near&&<button onClick={()=>{setConfirm(false);setPanel(f.near)}}>{ar?'متجر':'Shop'}</button>}

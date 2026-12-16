@@ -103,6 +103,8 @@ export interface Avatar {
   id: string;
   name: string;
   skin: 'boy' | 'girl';
+  skinId?: string;
+  showHalo?: boolean;
   p: XYZ;
   v: XYZ;
   yaw: number;

@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { Vector3 as V } from 'three';
 import {
   DEFAULT_ROOM_MAX_PLAYERS,
   MAX_ROOM_PLAYERS,
   MIN_ROOM_PLAYERS,
-  courtX,
   type Frame,
   type RoomState,
   type RoomSummary,
@@ -19,11 +17,12 @@ import {
   nearStallSafe,
   type ObstacleWorld,
 } from './room';
+import { BOT_ROSTER } from './botAI';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_EMPTY_TTL_MS = 20_000;
 const EXTRA_PUBLIC_TTL_MS = 30_000;
-const SMART_BOT_HUMAN_THRESHOLD = 3; // Helper bots only appear in Public shards with < 3 humans!
+const TARGET_POPULATED_LOBBY_COUNT = 7; // Smoothly scales 6 -> 0 bots as 1 -> 7+ humans join!
 
 function hashPassword(roomCode: string, raw: string): string {
   return createHash('sha256').update(`${roomCode}:${raw}`).digest('hex');
@@ -69,10 +68,9 @@ export class GameRoom {
     this.hostName = options?.hostName;
 
     if (visibility === 'public' && options?.enablePublicBots) {
-      this.bots.push(
-        new BotRunner('bot-maya', 'Bot_Maya', 'girl', economy, this.world, new V(2.4, 0.55, -2.5), 2.6, 'lobby', 0),
-        new BotRunner('bot-leo', 'Bot_Leo', 'boy', economy, this.world, new V(courtX + 3.5, 0, 0), 5.2, 'arena', 1.7)
-      );
+      for (let i = 0; i < BOT_ROSTER.length; i++) {
+        this.bots.push(new BotRunner(BOT_ROSTER[i], economy, this.world, i + 1));
+      }
     }
   }
 
@@ -90,18 +88,33 @@ export class GameRoom {
     return this.clients.size >= this.maxPlayers;
   }
 
-  public get botsVisible(): boolean {
-    return (
-      this.visibility === 'public' &&
-      this.bots.length > 0 &&
-      this.clients.size > 0 &&
-      this.clients.size < SMART_BOT_HUMAN_THRESHOLD
+  public activeBots(): BotRunner[] {
+    if (
+      this.visibility !== 'public' ||
+      this.bots.length === 0 ||
+      this.clients.size === 0
+    ) {
+      return [];
+    }
+    const desired = Math.max(
+      0,
+      Math.min(
+        this.bots.length,
+        TARGET_POPULATED_LOBBY_COUNT - this.clients.size,
+        this.maxPlayers - this.clients.size
+      )
     );
+    return desired > 0 ? this.bots.slice(0, desired) : [];
+  }
+
+  public get botsVisible(): boolean {
+    return this.activeBots().length > 0;
   }
 
   public activeRunners(): Runner[] {
-    if (this.botsVisible) {
-      return [...this.clients.values(), ...this.bots];
+    const bots = this.activeBots();
+    if (bots.length > 0) {
+      return [...this.clients.values(), ...bots];
     }
     return [...this.clients.values()];
   }
@@ -169,13 +182,12 @@ export class GameRoom {
       }
     }
 
-    if (this.botsVisible) {
-      for (const b of this.bots) {
-        try {
-          b.stepAI(time, runners);
-        } catch (err) {
-          console.error(`[Room ${this.code}] Bot AI error:`, err);
-        }
+    const activeBotList = this.activeBots();
+    for (const b of activeBotList) {
+      try {
+        b.stepAI(time, runners);
+      } catch (err) {
+        console.error(`[Room ${this.code}] Bot AI error:`, err);
       }
     }
 

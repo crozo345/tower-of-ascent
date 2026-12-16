@@ -77,7 +77,7 @@ export class GameEngine {
       else if(s==='bought')this.audio.playBuy();
       else if(s==='declined'||s==='miss'||s==='wait'||s==='closer'||s==='nameTaken'||s==='nameInvalid'||s==='taserFar')this.audio.playCue('error');
       else if(s==='taserAim')this.audio.playSlapSwing();
-      else if(s==='nameChanged'||s==='botCalled')this.audio.playCue('confirm');
+      else if(s==='nameChanged')this.audio.playCue('confirm');
       else if(s==='slapSwing')this.audio.playSlapSwing();
       else if(s==='hit'||s==='slap'){
         this.audio.playSlap('classic');
@@ -97,7 +97,7 @@ export class GameEngine {
       else if(s==='summit')this.audio.playVictory();
       else if(s==='hazard')this.audio.playHazard();
       else if(s==='fall')this.audio.playFall();
-    },request);
+    },request,this.settings.skinId,this.settings.showHalo);
     this.fog.density=.0024;this.cameraCtrl.resetBehind(this.player.facingYaw,this.player.position);this.setPhase('playing');
   }
   private readonly container: HTMLElement;
