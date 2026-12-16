@@ -7,6 +7,115 @@ export const QUALITY_LADDER: readonly GraphicsQuality[] = [
   'high',
 ];
 
+export type AdaptiveProfileName = 'high' | 'balanced' | 'performance';
+
+export interface QualityProfileSpec {
+  quality: GraphicsQuality;
+  profileName: AdaptiveProfileName;
+  maxPixelRatio: number;
+  shadowsEnabled: boolean;
+  shadowMapSize: number;
+  shadowFrustumBound: number;
+  shadowUpdateStride: number;
+  useEnvironmentIbl: boolean;
+  fillLightIntensity: number;
+  sunLightIntensity: number;
+  playerLightIntensity: number;
+  rimLightIntensity: number;
+  particleDensity: number;
+  floorLodRadius: 1 | 2 | 3;
+  decorativeLevel: 'full' | 'reduced' | 'minimal';
+  podiumAnimIntervalSec: number;
+}
+
+/**
+ * Single source of truth for Adaptive Quality profiles.
+ * Preserves sharp native rendering clarity (no blurry 0.72x pixelation!) and rich,
+ * readable lighting across all tiers by prioritizing shadow cost, distant decor,
+ * LOD radius, and particle budgets over degrading core visual fidelity.
+ */
+export function getQualityProfileSpec(quality: GraphicsQuality): QualityProfileSpec {
+  if (quality === 'high') {
+    return {
+      quality: 'high',
+      profileName: 'high',
+      maxPixelRatio: 1.75,
+      shadowsEnabled: true,
+      shadowMapSize: 1024,
+      shadowFrustumBound: 24,
+      shadowUpdateStride: 2,
+      useEnvironmentIbl: true,
+      fillLightIntensity: 0.66,
+      sunLightIntensity: 1.08,
+      playerLightIntensity: 0.26,
+      rimLightIntensity: 3.2,
+      particleDensity: 1.0,
+      floorLodRadius: 3,
+      decorativeLevel: 'full',
+      podiumAnimIntervalSec: 0,
+    };
+  }
+  if (quality === 'medium') {
+    return {
+      quality: 'medium',
+      profileName: 'balanced',
+      maxPixelRatio: 1.25,
+      shadowsEnabled: true,
+      shadowMapSize: 512,
+      shadowFrustumBound: 18,
+      shadowUpdateStride: 3,
+      useEnvironmentIbl: true,
+      fillLightIntensity: 0.68,
+      sunLightIntensity: 1.08,
+      playerLightIntensity: 0.18,
+      rimLightIntensity: 2.6,
+      particleDensity: 0.65,
+      floorLodRadius: 2,
+      decorativeLevel: 'reduced',
+      podiumAnimIntervalSec: 1 / 30,
+    };
+  }
+  if (quality === 'low') {
+    return {
+      quality: 'low',
+      profileName: 'performance',
+      maxPixelRatio: 1.0,
+      shadowsEnabled: false,
+      shadowMapSize: 512,
+      shadowFrustumBound: 16,
+      shadowUpdateStride: 4,
+      useEnvironmentIbl: false,
+      fillLightIntensity: 1.04,
+      sunLightIntensity: 1.16,
+      playerLightIntensity: 0,
+      rimLightIntensity: 1.8,
+      particleDensity: 0.38,
+      floorLodRadius: 1,
+      decorativeLevel: 'minimal',
+      podiumAnimIntervalSec: 1 / 15,
+    };
+  }
+  // ultra-low (emergency software-GPU floor): still keeps 0.9x sharp clarity & bright readable lighting!
+  return {
+    quality: 'ultra-low',
+    profileName: 'performance',
+    maxPixelRatio: 0.9,
+    shadowsEnabled: false,
+    shadowMapSize: 512,
+    shadowFrustumBound: 16,
+    shadowUpdateStride: 4,
+    useEnvironmentIbl: false,
+    fillLightIntensity: 1.08,
+    sunLightIntensity: 1.18,
+    playerLightIntensity: 0,
+    rimLightIntensity: 0,
+    particleDensity: 0.18,
+    floorLodRadius: 1,
+    decorativeLevel: 'minimal',
+    podiumAnimIntervalSec: 1 / 12,
+  };
+}
+
 export interface DeviceProfile {
   recommendedQuality: GraphicsQuality;
   deviceClass: 'budget-mobile' | 'mid-mobile' | 'desktop-integrated' | 'high-end';
@@ -21,6 +130,22 @@ export interface QualityAdjustment {
   next: GraphicsQuality;
   reason: 'severe-lag' | 'sustained-lag' | 'recovered';
   measuredFps: number;
+  p95FrameMs?: number;
+}
+
+export interface PerformanceTelemetry {
+  quality: GraphicsQuality;
+  profileName: AdaptiveProfileName;
+  avgFps: number;
+  p95FrameMs: number;
+  downgrades: number;
+  recoveries: number;
+}
+
+interface FrameBucket {
+  fps: number;
+  p95Ms: number;
+  spikeCount: number;
 }
 
 function qualityToIndex(q: GraphicsQuality): number {
@@ -139,34 +264,59 @@ export function classifyDeviceProfile(
 }
 
 /**
- * Real-Time Intelligent FPS Governor:
- * - Warmup grace period prevents shader compilation or tab-switch spikes from causing false drops.
- * - Severe lag (<22 FPS over 2s) jumps straight down 2 tiers (or Ultra-Low) for immediate rescue.
- * - Sustained lag (<34 FPS over 3s) steps down smoothly one tier at a time with cooldown hysteresis.
- * - Optional one-time gentle recovery if FPS stays >=57 for 18 consecutive seconds (zero flicker!).
+ * Advanced Real-Time Adaptive Quality Controller:
+ * - Monitors FPS + P95 frame-time consistency & isolated spike ratio.
+ * - Filters out temporary single-frame spikes (OS/GC hitches) so quality never flickers.
+ * - Steps down smoothly using hysteresis & stabilization cooldowns.
+ * - Recovers upward across multiple tiers when performance stabilizes (never permanently stuck in low mode!),
+ *   with anti-oscillation tier damping so weak GPUs settle cleanly at their optimal tier.
  */
 export class PerformanceGovernor {
   private enabled: boolean;
   private currentIdx: number;
   private ceilingIdx: number;
+  private readonly floorIdx: number;
 
   private warmupRemaining = 3.5;
   private cooldownRemaining = 0;
   private windowTime = 0;
-  private windowFrames = 0;
-  private fpsHistory: number[] = [];
+  private readonly windowDts: number[] = [];
+  private bucketHistory: FrameBucket[] = [];
   private highFpsStreakBuckets = 0;
   private autoDroppedOnce = false;
+  private downgradeCount = 0;
   private recoveryCount = 0;
+  private lastRecoveryAtSec = -999;
+  private elapsedActiveSec = 0;
+  private tierBlockUntil = new Map<number, number>();
+  private lastAvgFps = 60;
+  private lastP95Ms = 16.6;
 
-  constructor(initialQuality: GraphicsQuality, enabled = true) {
+  constructor(
+    initialQuality: GraphicsQuality,
+    enabled = true,
+    minQuality: GraphicsQuality = 'ultra-low'
+  ) {
     this.currentIdx = qualityToIndex(initialQuality);
     this.ceilingIdx = this.currentIdx;
+    this.floorIdx = Math.min(this.currentIdx, qualityToIndex(minQuality));
     this.enabled = enabled;
   }
 
   public get currentQuality(): GraphicsQuality {
     return QUALITY_LADDER[this.currentIdx];
+  }
+
+  public getTelemetry(): PerformanceTelemetry {
+    const q = this.currentQuality;
+    return {
+      quality: q,
+      profileName: getQualityProfileSpec(q).profileName,
+      avgFps: Math.round(this.lastAvgFps),
+      p95FrameMs: Number(this.lastP95Ms.toFixed(1)),
+      downgrades: this.downgradeCount,
+      recoveries: this.recoveryCount,
+    };
   }
 
   public configure(userQuality: GraphicsQuality, enabled: boolean): void {
@@ -176,7 +326,9 @@ export class PerformanceGovernor {
       this.currentIdx = nextIdx;
       this.ceilingIdx = nextIdx;
       this.autoDroppedOnce = false;
+      this.downgradeCount = 0;
       this.recoveryCount = 0;
+      this.tierBlockUntil.clear();
       this.resetWarmup(3.0);
     }
   }
@@ -184,8 +336,8 @@ export class PerformanceGovernor {
   public resetWarmup(seconds = 3.5): void {
     this.warmupRemaining = Math.max(this.warmupRemaining, seconds);
     this.windowTime = 0;
-    this.windowFrames = 0;
-    this.fpsHistory = [];
+    this.windowDts.length = 0;
+    this.bucketHistory = [];
     this.highFpsStreakBuckets = 0;
   }
 
@@ -198,6 +350,8 @@ export class PerformanceGovernor {
     // Ignore tab-resume or single OS hiccup pauses > 250ms
     if (!Number.isFinite(rawDt) || rawDt <= 0.0005 || rawDt > 0.25) return null;
 
+    this.elapsedActiveSec += rawDt;
+
     if (this.warmupRemaining > 0) {
       this.warmupRemaining -= rawDt;
       return null;
@@ -208,90 +362,144 @@ export class PerformanceGovernor {
     }
 
     this.windowTime += rawDt;
-    this.windowFrames += 1;
+    this.windowDts.push(rawDt);
 
     // Sample in crisp 0.5-second buckets
     if (this.windowTime < 0.5) return null;
-    const bucketFps = this.windowFrames / this.windowTime;
-    this.windowTime = 0;
-    this.windowFrames = 0;
 
-    this.fpsHistory.push(bucketFps);
-    if (this.fpsHistory.length > 8) {
-      this.fpsHistory.shift();
+    const frameCount = this.windowDts.length;
+    const rawFps = frameCount / this.windowTime;
+
+    // Sort frame times to compute P95 and detect isolated single-frame spikes
+    this.windowDts.sort((a, b) => a - b);
+    const p95Idx = Math.min(frameCount - 1, Math.floor(frameCount * 0.95));
+    const p95Ms = this.windowDts[p95Idx] * 1000;
+    let spikeCount = 0;
+    let trimmedTime = 0;
+    let trimmedFrames = 0;
+    for (let i = 0; i < frameCount; i++) {
+      const ms = this.windowDts[i] * 1000;
+      if (ms > 65) {
+        spikeCount++;
+      } else {
+        trimmedTime += this.windowDts[i];
+        trimmedFrames++;
+      }
     }
 
-    // Track sustained silky-smooth FPS for optional gentle recovery
-    if (bucketFps >= 56) {
+    // Spike rejection: if ONLY 1 isolated frame spiked (>65ms) while all other frames were smooth,
+    // use the trimmed steady-state FPS so temporary GC/OS spikes never trigger false downgrades!
+    const effectiveFps =
+      spikeCount <= 1 && trimmedFrames >= Math.max(4, frameCount - 1) && trimmedTime > 0.1
+        ? trimmedFrames / trimmedTime
+        : rawFps;
+    const effectiveP95Ms =
+      spikeCount <= 1 && trimmedFrames >= 5
+        ? this.windowDts[Math.max(0, trimmedFrames - 1)] * 1000
+        : p95Ms;
+
+    this.windowTime = 0;
+    this.windowDts.length = 0;
+
+    this.lastAvgFps = effectiveFps;
+    this.lastP95Ms = effectiveP95Ms;
+
+    this.bucketHistory.push({ fps: effectiveFps, p95Ms: effectiveP95Ms, spikeCount });
+    if (this.bucketHistory.length > 8) {
+      this.bucketHistory.shift();
+    }
+
+    // Track sustained silky-smooth FPS + consistent frame pacing for gradual recovery
+    if (effectiveFps >= 55 && effectiveP95Ms <= 22) {
       this.highFpsStreakBuckets += 1;
     } else {
       this.highFpsStreakBuckets = 0;
     }
 
-    // 1. SEVERE LAG RESCUE: avg FPS < 22 over last 2.0 seconds (4 buckets) -> fast-drop 2 tiers / Ultra-Low!
-    if (this.fpsHistory.length >= 4 && this.currentIdx > 0) {
-      const recent4 = this.fpsHistory.slice(-4);
-      const avg4 = recent4.reduce((a, b) => a + b, 0) / recent4.length;
+    // 1. SEVERE LAG RESCUE: avg FPS < 22 over last 2.0 seconds (4 buckets) -> fast rescue!
+    if (this.bucketHistory.length >= 4 && this.currentIdx > this.floorIdx) {
+      const recent4 = this.bucketHistory.slice(-4);
+      const avg4 = recent4.reduce((a, b) => a + b.fps, 0) / recent4.length;
+      const p95Avg4 = recent4.reduce((a, b) => a + b.p95Ms, 0) / recent4.length;
       if (avg4 < 22) {
         const previous = QUALITY_LADDER[this.currentIdx];
-        this.currentIdx = Math.max(0, this.currentIdx - 2);
+        const prevIdx = this.currentIdx;
+        this.currentIdx = Math.max(this.floorIdx, this.currentIdx - 2);
         const next = QUALITY_LADDER[this.currentIdx];
-        this.autoDroppedOnce = true;
-        this.cooldownRemaining = 6.0;
-        this.fpsHistory = [];
-        this.highFpsStreakBuckets = 0;
+        this.recordDowngrade(prevIdx, 6.0);
         return {
           previous,
           next,
           reason: 'severe-lag',
           measuredFps: Math.round(avg4),
+          p95FrameMs: Number(p95Avg4.toFixed(1)),
         };
       }
     }
 
-    // 2. SUSTAINED LAG STEP-DOWN: avg FPS < 42 over last 3.0 seconds (6 buckets) -> drop 1 tier!
-    if (this.fpsHistory.length >= 6 && this.currentIdx > 0) {
-      const recent6 = this.fpsHistory.slice(-6);
-      const avg6 = recent6.reduce((a, b) => a + b, 0) / recent6.length;
-      if (avg6 < 42) {
+    // 2. SUSTAINED LAG / POOR FRAME PACING STEP-DOWN:
+    // avg FPS < 42 OR persistent choppy pacing (avg < 50 with P95 > 29ms) over 3.0s (6 buckets)
+    if (this.bucketHistory.length >= 6 && this.currentIdx > this.floorIdx) {
+      const recent6 = this.bucketHistory.slice(-6);
+      const avg6 = recent6.reduce((a, b) => a + b.fps, 0) / recent6.length;
+      const p95Avg6 = recent6.reduce((a, b) => a + b.p95Ms, 0) / recent6.length;
+      if (avg6 < 42 || (avg6 < 50 && p95Avg6 > 29)) {
         const previous = QUALITY_LADDER[this.currentIdx];
-        this.currentIdx = Math.max(0, this.currentIdx - 1);
+        const prevIdx = this.currentIdx;
+        this.currentIdx = Math.max(this.floorIdx, this.currentIdx - 1);
         const next = QUALITY_LADDER[this.currentIdx];
-        this.autoDroppedOnce = true;
-        this.cooldownRemaining = 7.0;
-        this.fpsHistory = [];
-        this.highFpsStreakBuckets = 0;
+        this.recordDowngrade(prevIdx, 7.0);
         return {
           previous,
           next,
           reason: 'sustained-lag',
           measuredFps: Math.round(avg6),
+          p95FrameMs: Number(p95Avg6.toFixed(1)),
         };
       }
     }
 
-    // 3. GENTLE ONE-TIME RECOVERY: only if previously auto-dropped and rock-solid >= 56 FPS for 18s (36 buckets)
+    // 3. GRADUAL QUALITY RECOVERY (up to 3 steps so devices recover cleanly from temporary throttling!)
+    // Anti-oscillation: respect per-tier cooldown if that tier caused a quick re-downgrade recently.
+    const targetIdx = this.currentIdx + 1;
+    const blockedUntil = this.tierBlockUntil.get(targetIdx) ?? 0;
+    const requiredStreakBuckets = this.recoveryCount === 0 ? 28 : 34; // 14s first step, 17s subsequent steps
     if (
       this.autoDroppedOnce &&
-      this.recoveryCount < 1 &&
-      this.currentIdx < this.ceilingIdx &&
-      this.highFpsStreakBuckets >= 36
+      this.recoveryCount < 3 &&
+      targetIdx <= this.ceilingIdx &&
+      this.elapsedActiveSec >= blockedUntil &&
+      this.highFpsStreakBuckets >= requiredStreakBuckets
     ) {
       const previous = QUALITY_LADDER[this.currentIdx];
-      this.currentIdx += 1;
+      this.currentIdx = targetIdx;
       const next = QUALITY_LADDER[this.currentIdx];
       this.recoveryCount += 1;
-      this.cooldownRemaining = 10.0;
-      this.fpsHistory = [];
+      this.lastRecoveryAtSec = this.elapsedActiveSec;
+      this.cooldownRemaining = 8.0;
+      this.bucketHistory = [];
       this.highFpsStreakBuckets = 0;
       return {
         previous,
         next,
         reason: 'recovered',
-        measuredFps: Math.round(bucketFps),
+        measuredFps: Math.round(effectiveFps),
+        p95FrameMs: Number(effectiveP95Ms.toFixed(1)),
       };
     }
 
     return null;
+  }
+
+  private recordDowngrade(failedTierIdx: number, cooldownSec: number): void {
+    // If this tier failed within 30s of recovering UP to it, dampen oscillation by blocking re-entry for 90s!
+    if (this.elapsedActiveSec - this.lastRecoveryAtSec < 30) {
+      this.tierBlockUntil.set(failedTierIdx, this.elapsedActiveSec + 90);
+    }
+    this.autoDroppedOnce = true;
+    this.downgradeCount += 1;
+    this.cooldownRemaining = cooldownSec;
+    this.bucketHistory = [];
+    this.highFpsStreakBuckets = 0;
   }
 }

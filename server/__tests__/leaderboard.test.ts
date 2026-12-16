@@ -132,4 +132,108 @@ describe('Anti-Cheat Global Leaderboard Engine', () => {
     expect(replay.ok).toBe(false);
     expect(replay.error).toBe('DUPLICATE_SUBMISSION');
   });
+
+  it('tracks permanent playerId across display-name & character/skin changes without duplicating records', () => {
+    const engine = new LeaderboardEngine([], testConfig);
+    const pidA = 'p_persistent_player_alpha_01';
+    const pidB = 'p_persistent_player_beta_02';
+
+    // 1. Player A starts with default name + boy + cyan skin and finishes tower
+    const s1 = engine.startRun(
+      {
+        playerId: pidA,
+        nickname: 'Player1024',
+        mode: 'checkpoint',
+        characterId: 'boy',
+        skinId: 'cyan',
+        showHalo: true,
+      },
+      1_000_000
+    );
+    let t = 1_000_000;
+    for (let f = 1; f <= 10; f++) {
+      t += 2400;
+      engine.recordFloorProgress({ runId: s1.runId, runToken: s1.runToken, floor: f }, t);
+    }
+    t += 2400;
+    const c1 = engine.completeRun(
+      {
+        runId: s1.runId,
+        runToken: s1.runToken,
+        clientElapsedMs: t - 1_000_000,
+        falls: 1,
+        coins: 42,
+        playerId: pidA,
+        nickname: 'Player1024',
+        characterId: 'boy',
+        skinId: 'cyan',
+        showHalo: true,
+      },
+      t
+    );
+    expect(c1.ok).toBe(true);
+    expect(c1.rank).toBe(1);
+
+    // 2. Player A renames to "CrozoLegend" and switches to Maya (girl) + Gold skin -> updates LIVE!
+    const sync = engine.syncPlayerProfile({
+      playerId: pidA,
+      nickname: 'CrozoLegend',
+      characterId: 'girl',
+      skinId: 'gold',
+      showHalo: false,
+    });
+    expect(sync.ok).toBe(true);
+    expect(sync.updated).toBe(1);
+
+    let board = engine.getLeaderboard('checkpoint', 10);
+    expect(board.length).toBe(1);
+    expect(board[0].nickname).toBe('CrozoLegend');
+    expect(board[0].characterId).toBe('girl');
+    expect(board[0].skinId).toBe('gold');
+    expect(board[0].showHalo).toBe(false);
+    expect(board[0].timeMs).toBe(t - 1_000_000);
+
+    // 3. Player B achieves a faster time with Leo + Emerald skin -> takes #1, Player A shifts to #2!
+    const s2 = engine.startRun(
+      {
+        playerId: pidB,
+        nickname: 'SpeedDemon',
+        mode: 'checkpoint',
+        characterId: 'boy',
+        skinId: 'emerald',
+        showHalo: true,
+      },
+      2_000_000
+    );
+    let t2 = 2_000_000;
+    for (let f = 1; f <= 10; f++) {
+      t2 += 1600;
+      engine.recordFloorProgress({ runId: s2.runId, runToken: s2.runToken, floor: f }, t2);
+    }
+    t2 += 1600;
+    const c2 = engine.completeRun(
+      {
+        runId: s2.runId,
+        runToken: s2.runToken,
+        clientElapsedMs: t2 - 2_000_000,
+        falls: 0,
+        coins: 55,
+        playerId: pidB,
+        nickname: 'SpeedDemon',
+        characterId: 'boy',
+        skinId: 'emerald',
+        showHalo: true,
+      },
+      t2
+    );
+    expect(c2.ok).toBe(true);
+    expect(c2.rank).toBe(1);
+
+    board = engine.getLeaderboard('checkpoint', 10);
+    expect(board.map((e) => e.nickname)).toEqual(['SpeedDemon', 'CrozoLegend']);
+    expect(board[0].characterId).toBe('boy');
+    expect(board[0].skinId).toBe('emerald');
+    expect(board[1].characterId).toBe('girl');
+    expect(board[1].skinId).toBe('gold');
+  });
 });

@@ -172,10 +172,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/runs/start') {
       const body = await readJsonBody(req);
       const started = engine.startRun({
+        playerId: typeof body.playerId === 'string' ? body.playerId : undefined,
         nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
         mode: typeof body.mode === 'string' ? body.mode : undefined,
         characterId: typeof body.characterId === 'string' ? body.characterId : undefined,
         skinId: typeof body.skinId === 'string' ? body.skinId : undefined,
+        showHalo: typeof body.showHalo === 'boolean' ? body.showHalo : undefined,
       });
       return sendJson(req, res, 200, { ok: true, ...started });
     }
@@ -198,9 +200,28 @@ const server = http.createServer(async (req, res) => {
         clientElapsedMs: Number(body.clientElapsedMs ?? 0),
         falls: Number(body.falls ?? 0),
         coins: Number(body.coins ?? 0),
+        playerId: typeof body.playerId === 'string' ? body.playerId : undefined,
         nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
+        characterId: typeof body.characterId === 'string' ? body.characterId : undefined,
+        skinId: typeof body.skinId === 'string' ? body.skinId : undefined,
+        showHalo: typeof body.showHalo === 'boolean' ? body.showHalo : undefined,
       });
       if (result.ok) {
+        savePersistedRecords(engine.getRecords());
+      }
+      return sendJson(req, res, result.ok ? 200 : 400, result);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/leaderboard/profile') {
+      const body = await readJsonBody(req);
+      const result = engine.syncPlayerProfile({
+        playerId: typeof body.playerId === 'string' ? body.playerId : undefined,
+        nickname: typeof body.nickname === 'string' ? body.nickname : undefined,
+        characterId: typeof body.characterId === 'string' ? body.characterId : undefined,
+        skinId: typeof body.skinId === 'string' ? body.skinId : undefined,
+        showHalo: typeof body.showHalo === 'boolean' ? body.showHalo : undefined,
+      });
+      if (result.ok && result.updated > 0) {
         savePersistedRecords(engine.getRecords());
       }
       return sendJson(req, res, result.ok ? 200 : 400, result);

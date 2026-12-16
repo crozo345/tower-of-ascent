@@ -14,6 +14,7 @@ import type {
 import {
   loadLeaderboard,
   loadLifetimeStats,
+  loadPlayerId,
   loadPlayerNickname,
   loadSettings,
   loadWallet,
@@ -124,6 +125,7 @@ export const App: React.FC = () => {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
+  const [playerId] = useState<string>(() => loadPlayerId());
   const [nickname, setNickname] = useState<string>(() => loadPlayerNickname());
   const nicknameRef = useRef(nickname);
   nicknameRef.current = nickname;
@@ -290,10 +292,12 @@ export const App: React.FC = () => {
           }))
         );
         void lbService.startRunSession({
+          playerId,
           nickname: nicknameRef.current,
           mode: settingsRef.current.gameMode,
           characterId: settingsRef.current.characterId,
           skinId: settingsRef.current.skinId,
+          showHalo: settingsRef.current.showHalo,
         });
       },
       onFallRecorded: () => {
@@ -387,6 +391,7 @@ export const App: React.FC = () => {
 
         void lbService
           .submitCompletion({
+            playerId,
             nickname: nicknameRef.current,
             elapsedMs: stats.elapsedMs,
             falls: stats.falls,
@@ -394,6 +399,7 @@ export const App: React.FC = () => {
             mode: stats.mode,
             characterId: settingsRef.current.characterId,
             skinId: settingsRef.current.skinId,
+            showHalo: settingsRef.current.showHalo,
           })
           .then((res) => {
             if (cancelled) return;
@@ -529,18 +535,48 @@ export const App: React.FC = () => {
         if (patch.gameMode && patch.gameMode !== prev.gameMode) {
           void refreshLeaderboard(patch.gameMode);
         }
+        // Live-sync player character/skin/halo changes onto existing leaderboard & 3D Lobby Podium!
+        if (
+          (patch.characterId && patch.characterId !== prev.characterId) ||
+          (patch.skinId && patch.skinId !== prev.skinId) ||
+          (typeof patch.showHalo === 'boolean' && patch.showHalo !== prev.showHalo)
+        ) {
+          void lbServiceRef.current
+            ?.syncProfile({
+              playerId,
+              nickname: nicknameRef.current,
+              characterId: next.characterId,
+              skinId: next.skinId,
+              showHalo: next.showHalo,
+            })
+            .then(() => refreshLeaderboard(next.gameMode));
+        }
         return next;
       });
     },
-    [refreshLeaderboard]
+    [refreshLeaderboard, playerId]
   );
 
-  const handleChangeNickname = useCallback((raw: string) => {
-    setNickname(raw);
-    if (raw.trim().length >= 2) {
-      savePlayerNickname(raw);
-    }
-  }, []);
+  const handleChangeNickname = useCallback(
+    (raw: string) => {
+      setNickname(raw);
+      if (raw.trim().length >= 3) {
+        const saved = savePlayerNickname(raw);
+        nicknameRef.current = saved;
+        const cur = settingsRef.current;
+        void lbServiceRef.current
+          ?.syncProfile({
+            playerId,
+            nickname: saved,
+            characterId: cur.characterId,
+            skinId: cur.skinId,
+            showHalo: cur.showHalo,
+          })
+          .then(() => refreshLeaderboard(cur.gameMode));
+      }
+    },
+    [playerId, refreshLeaderboard]
+  );
 
   const requestMobileFullscreenLandscape = useCallback(() => {
     try {
@@ -857,6 +893,9 @@ export const App: React.FC = () => {
           status={leaderboardStatus}
           initialMode={settings.gameMode}
           language={settings.language}
+          currentPlayerId={playerId}
+          nickname={nickname}
+          onChangeNickname={handleChangeNickname}
           onModeChange={(mode) => void refreshLeaderboard(mode)}
           onClose={() => setShowLeaderboard(false)}
         />

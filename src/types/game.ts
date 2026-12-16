@@ -112,6 +112,7 @@ export interface LifetimeStats {
 
 export interface LeaderboardEntry {
   id: string;
+  playerId?: string;
   nickname: string;
   timeMs: number;
   falls: number;
@@ -120,6 +121,7 @@ export interface LeaderboardEntry {
   dateIso: string;
   skinId: CharacterSkinId;
   characterId?: CharacterId;
+  showHalo?: boolean;
 }
 
 export type LeaderboardSourceStatus = 'online' | 'offline' | 'loading';

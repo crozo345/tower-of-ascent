@@ -13,6 +13,7 @@ const LEADERBOARD_KEY = 'tower_of_ascent_leaderboard_v2';
 const STATS_KEY = 'tower_of_ascent_stats_v1';
 const WALLET_KEY = 'tower_of_ascent_wallet_v1';
 const NICKNAME_KEY = 'tower_of_ascent_nickname_v1';
+const PLAYER_ID_KEY = 'tower_of_ascent_player_id_v1';
 
 const DEFAULT_LIFETIME_STATS: LifetimeStats = {
   runsStarted: 0,
@@ -53,7 +54,31 @@ export function addCoinsToWallet(delta: number): WalletState {
 export function sanitizeNickname(raw: string): string {
   const cleaned = raw.replace(/[^A-Za-z0-9_-]/g, '').trim().slice(0, 16);
   if (/^[A-Za-z][A-Za-z0-9_-]{2,15}$/.test(cleaned)) return cleaned;
-  return `Player${Math.floor(10000 + Math.random() * 90000)}`;
+  return `Player${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
+/**
+ * Permanent unique player identity decoupled from editable display name.
+ * Ensures changing display name or character skin updates the player's existing
+ * leaderboard records without duplicating or losing their best time.
+ */
+export function loadPlayerId(): string {
+  try {
+    const saved = localStorage.getItem(PLAYER_ID_KEY)?.trim();
+    if (saved && /^[a-zA-Z0-9_-]{8,64}$/.test(saved)) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  const generated =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `p_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
+      : `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  try {
+    localStorage.setItem(PLAYER_ID_KEY, generated);
+  } catch {
+    // Ignore
+  }
+  return generated;
 }
 
 export function loadPlayerNickname(): string {
@@ -69,7 +94,7 @@ export function loadPlayerNickname(): string {
   } catch {
     // Ignore
   }
-  const suffix = Math.floor(10000 + Math.random() * 90000);
+  const suffix = Math.floor(1000 + Math.random() * 9000);
   const generated = `Player${suffix}`;
   savePlayerNickname(generated);
   return generated;
@@ -161,15 +186,43 @@ export function recordLeaderboardRun(
   const prevBest = modeEntries.length > 0 ? modeEntries[0].timeMs : Infinity;
   const isNewBest = entry.timeMs < prevBest;
 
+  const cleanNick = sanitizeNickname(entry.nickname);
+  const pid = entry.playerId || loadPlayerId();
   const newEntry: LeaderboardEntry = {
     ...entry,
-    nickname: sanitizeNickname(entry.nickname),
+    playerId: pid,
+    nickname: cleanNick,
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     dateIso: new Date().toISOString(),
   };
 
+  // Deduplicate per player identity (keep fastest time, always update latest character appearance & name)
+  const existingIdx = modeEntries.findIndex(
+    (e) =>
+      (e.playerId && e.playerId === pid) ||
+      (!e.playerId && e.nickname.toLowerCase() === cleanNick.toLowerCase())
+  );
+  const nextModeEntries = [...modeEntries];
+  if (existingIdx >= 0) {
+    const prev = nextModeEntries[existingIdx];
+    if (newEntry.timeMs < prev.timeMs) {
+      nextModeEntries[existingIdx] = newEntry;
+    } else {
+      nextModeEntries[existingIdx] = {
+        ...prev,
+        playerId: pid,
+        nickname: cleanNick,
+        characterId: newEntry.characterId ?? prev.characterId,
+        skinId: newEntry.skinId ?? prev.skinId,
+        showHalo: newEntry.showHalo ?? prev.showHalo,
+      };
+    }
+  } else {
+    nextModeEntries.push(newEntry);
+  }
+
   const otherMode = current.filter((e) => e.mode !== entry.mode);
-  const updatedMode = [...modeEntries, newEntry]
+  const updatedMode = nextModeEntries
     .sort((a, b) => a.timeMs - b.timeMs)
     .slice(0, 15);
 
@@ -184,6 +237,44 @@ export function recordLeaderboardRun(
   }
 
   return { entries: combined, isNewBest };
+}
+
+/**
+ * Synchronizes display name & character appearance across all local leaderboard entries
+ * owned by the player's persistent playerId without affecting their verified best times.
+ */
+export function syncLocalLeaderboardProfile(profile: {
+  playerId: string;
+  nickname: string;
+  characterId: 'boy' | 'girl';
+  skinId: LeaderboardEntry['skinId'];
+  showHalo: boolean;
+}): LeaderboardEntry[] {
+  const current = loadLeaderboard();
+  if (current.length === 0) return current;
+  const cleanNick = sanitizeNickname(profile.nickname);
+  let changed = false;
+  const updated = current.map((e) => {
+    if (e.playerId === profile.playerId) {
+      changed = true;
+      return {
+        ...e,
+        nickname: cleanNick,
+        characterId: profile.characterId,
+        skinId: profile.skinId,
+        showHalo: profile.showHalo,
+      };
+    }
+    return e;
+  });
+  if (changed) {
+    try {
+      localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(updated));
+    } catch {
+      // Ignore
+    }
+  }
+  return updated;
 }
 
 export function getBestEntriesForMode(

@@ -24,6 +24,7 @@ import { PlayerController, type PlayerEvents } from './PlayerController';
 import { buildTower, type BuiltTower } from './TowerBuilder';
 import {
   classifyDeviceProfile,
+  getQualityProfileSpec,
   PerformanceGovernor,
   QUALITY_LADDER,
 } from './PerformanceGovernor';
@@ -136,6 +137,11 @@ export class GameEngine {
   private menuParticleTimer = 0;
   private hudEmitTimer = 0;
   private shadowFrameCounter = 0;
+  private shadowUpdateStride = 2;
+  private readonly _scratchMenuBurst = new THREE.Vector3();
+  private readonly _scratchCelebratePos = new THREE.Vector3();
+  private readonly _scratchVictoryCam = new THREE.Vector3();
+  private readonly _scratchFireworkPos = new THREE.Vector3();
   private fpsSamples = 0;
   private fpsTimer = 0;
   private currentFps = 60;
@@ -308,58 +314,34 @@ export class GameEngine {
     const dpr = window.devicePixelRatio || 1;
     if (next.quality !== this.appliedQuality) {
       this.appliedQuality = next.quality;
-      if (next.quality === 'ultra-low') {
-        // Emergency Maximum-FPS Mode: aggressive DPR scale (0.72), zero shadows, zero IBL, zero particles, tight +-1 floor LOD!
-        this.renderer.setPixelRatio(Math.min(0.72, dpr));
-        this.renderer.shadowMap.enabled = false;
-        this.sunLight.castShadow = false;
-        this.scene.environment = null;
-        this.fillLight.intensity = 1.05;
-        this.particles.setDensityScale(0);
-        this.playerLight.intensity = 0;
-        this.showcaseRimLight.intensity = 0;
-        this.tower.setPerformanceMode(true);
-      } else if (next.quality === 'low') {
-        this.renderer.setPixelRatio(Math.min(1, dpr));
-        this.renderer.shadowMap.enabled = false;
-        this.sunLight.castShadow = false;
-        this.scene.environment = null;
-        this.fillLight.intensity = 0.98;
-        this.particles.setDensityScale(0.35);
-        this.playerLight.intensity = 0;
-        this.showcaseRimLight.intensity = 2.0;
-        this.tower.setPerformanceMode(false);
-      } else if (next.quality === 'medium') {
-        this.renderer.setPixelRatio(Math.min(1.25, dpr));
-        this.renderer.shadowMap.enabled = true;
+      const spec = getQualityProfileSpec(next.quality);
+      this.renderer.setPixelRatio(Math.min(spec.maxPixelRatio, dpr));
+      this.renderer.shadowMap.enabled = spec.shadowsEnabled;
+      this.sunLight.castShadow = spec.shadowsEnabled;
+      this.shadowUpdateStride = spec.shadowUpdateStride;
+      if (spec.shadowsEnabled) {
         this.renderer.shadowMap.autoUpdate = false;
         this.renderer.shadowMap.needsUpdate = true;
-        this.sunLight.castShadow = true;
-        this.sunLight.shadow.mapSize.set(512, 512);
+        this.sunLight.shadow.mapSize.set(spec.shadowMapSize, spec.shadowMapSize);
+        this.sunLight.shadow.camera.left = -spec.shadowFrustumBound;
+        this.sunLight.shadow.camera.right = spec.shadowFrustumBound;
+        this.sunLight.shadow.camera.top = spec.shadowFrustumBound;
+        this.sunLight.shadow.camera.bottom = -spec.shadowFrustumBound;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
         this.sunLight.shadow.map?.dispose();
         this.sunLight.shadow.map = null;
-        this.scene.environment = this.cachedEnvironment;
-        this.fillLight.intensity = 0.66;
-        this.particles.setDensityScale(0.65);
-        this.playerLight.intensity = 0.2;
-        this.showcaseRimLight.intensity = 2.8;
-        this.tower.setPerformanceMode(false);
-      } else {
-        this.renderer.setPixelRatio(Math.min(1.75, dpr));
-        this.renderer.shadowMap.enabled = true;
-        this.renderer.shadowMap.autoUpdate = false;
-        this.renderer.shadowMap.needsUpdate = true;
-        this.sunLight.castShadow = true;
-        this.sunLight.shadow.mapSize.set(1024, 1024);
-        this.sunLight.shadow.map?.dispose();
-        this.sunLight.shadow.map = null;
-        this.scene.environment = this.cachedEnvironment;
-        this.fillLight.intensity = 0.66;
-        this.particles.setDensityScale(1.0);
-        this.playerLight.intensity = 0.26;
-        this.showcaseRimLight.intensity = 3.2;
-        this.tower.setPerformanceMode(false);
       }
+      this.scene.environment = spec.useEnvironmentIbl ? this.cachedEnvironment : null;
+      this.fillLight.intensity = spec.fillLightIntensity;
+      this.sunLight.intensity = spec.sunLightIntensity;
+      this.particles.setDensityScale(spec.particleDensity);
+      this.playerLight.intensity = spec.playerLightIntensity;
+      this.showcaseRimLight.intensity = spec.rimLightIntensity;
+      this.tower.setAdaptiveProfile({
+        floorLodRadius: spec.floorLodRadius,
+        decorativeLevel: spec.decorativeLevel,
+        podiumAnimIntervalSec: spec.podiumAnimIntervalSec,
+      });
       this.handleResize();
     }
 
@@ -747,8 +729,9 @@ export class GameEngine {
           const r = 24 + Math.random() * 18;
           const py = 20 + Math.random() * (VICTORY_Y - 20);
           const colors = ['#ff1e56', '#a855f7', '#38bdf8', '#fbbf24'];
+          this._scratchMenuBurst.set(Math.cos(a) * r, py, Math.sin(a) * r);
           this.particles.emitBurst(
-            new THREE.Vector3(Math.cos(a) * r, py, Math.sin(a) * r),
+            this._scratchMenuBurst,
             colors[Math.floor(Math.random() * colors.length)],
             3,
             2.4,
@@ -936,21 +919,17 @@ export class GameEngine {
       this.tower.updateDynamic(dt, this.simTime);
 
       // Stand heroically right in front of the golden Finish Gate Arch & play Victory Celebration!
-      const celebratePos = new THREE.Vector3(
+      this._scratchCelebratePos.set(
         Math.max(-2.2, Math.min(2.2, this.player.position.x)),
         VICTORY_Y + 0.3,
         8.2
       );
-      this.character.updateVictory(dt, celebratePos, Math.PI, this.victoryTime);
+      this.character.updateVictory(dt, this._scratchCelebratePos, Math.PI, this.victoryTime);
 
       // Smooth front-facing victory hero shot framing character + Finish Gate Arch + Star + Flags!
       const sway = Math.sin(this.victoryTime * 0.55) * 2.4;
-      const targetCamPos = new THREE.Vector3(
-        sway,
-        VICTORY_Y + 3.65,
-        1.8
-      );
-      this.camera.position.lerp(targetCamPos, Math.min(1, dt * 3.2));
+      this._scratchVictoryCam.set(sway, VICTORY_Y + 3.65, 1.8);
+      this.camera.position.lerp(this._scratchVictoryCam, Math.min(1, dt * 3.2));
       this.camera.lookAt(0, VICTORY_Y + 3.0, 10.2);
 
       // Keep sunlight centered over the Victory Sanctuary for clean shadows
@@ -965,17 +944,16 @@ export class GameEngine {
           this.victoryFireworkTimer = 0;
           this.victoryBurstsRemaining--;
           const sideX = this.victoryBurstsRemaining === 1 ? -3.2 : 3.2;
-          this.particles.emitVictory(
-            new THREE.Vector3(sideX, VICTORY_Y + 4.4, 9.8)
-          );
+          this._scratchFireworkPos.set(sideX, VICTORY_Y + 4.4, 9.8);
+          this.particles.emitVictory(this._scratchFireworkPos);
         }
       }
     }
 
     this.particles.update(dt);
-    // Refresh shadow map at 30Hz (every 2nd frame) instead of every frame — halves GPU shadow cost!
+    // Refresh shadow map at profile cadence (30Hz High / 20Hz Balanced) — cuts GPU shadow cost 50-67%!
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
-      this.shadowFrameCounter = (this.shadowFrameCounter + 1) & 1;
+      this.shadowFrameCounter = (this.shadowFrameCounter + 1) % Math.max(1, this.shadowUpdateStride);
       if (this.shadowFrameCounter === 0) {
         this.renderer.shadowMap.needsUpdate = true;
       }

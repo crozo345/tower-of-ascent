@@ -19,7 +19,9 @@ export class ParticleSystem {
   private readonly particles: Particle[] = [];
   private readonly mesh: THREE.InstancedMesh;
   private readonly dummy = new THREE.Object3D();
-  private cursor = 0;
+  private readonly tempColor = new THREE.Color();
+  private overwriteCursor = 0;
+  private activeCount = 0;
   private densityScale = 1;
 
   constructor(scene: THREE.Scene) {
@@ -51,8 +53,10 @@ export class ParticleSystem {
       this.mesh.setMatrixAt(i, zeroMatrix);
       this.mesh.setColorAt(i, defaultColor);
     }
+    this.mesh.count = 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.visible = false;
 
     scene.add(this.mesh);
   }
@@ -71,11 +75,20 @@ export class ParticleSystem {
     size = 1.0,
     gravity = 12.0
   ): void {
+    if (this.densityScale <= 0) return;
     const actualCount = Math.max(1, Math.round(count * this.densityScale));
-    for (let i = 0; i < actualCount; i++) {
-      const p = this.particles[this.cursor];
-      this.cursor = (this.cursor + 1) % this.maxParticles;
+    this.tempColor.set(colorHex);
 
+    for (let i = 0; i < actualCount; i++) {
+      let idx: number;
+      if (this.activeCount < this.maxParticles) {
+        idx = this.activeCount++;
+      } else {
+        idx = this.overwriteCursor;
+        this.overwriteCursor = (this.overwriteCursor + 1) % this.maxParticles;
+      }
+
+      const p = this.particles[idx];
       const angle = Math.random() * Math.PI * 2;
       const radial = (0.35 + Math.random() * 0.65) * speed;
 
@@ -88,12 +101,16 @@ export class ParticleSystem {
         upwardBias + Math.random() * speed * 0.8,
         Math.sin(angle) * radial
       );
-      p.color.set(colorHex);
+      p.color.copy(this.tempColor);
       p.life = 0;
       p.maxLife = life * (0.75 + Math.random() * 0.5);
       p.size = size * (0.7 + Math.random() * 0.6);
       p.gravity = gravity;
+      this.mesh.setColorAt(idx, p.color);
     }
+    this.mesh.count = this.activeCount;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.visible = this.activeCount > 0;
   }
 
   public emitJump(feetPos: THREE.Vector3, colorHex = '#e0f2fe'): void {
@@ -120,18 +137,24 @@ export class ParticleSystem {
   }
 
   public update(dt: number): void {
-    let dirty = false;
-    for (let i = 0; i < this.maxParticles; i++) {
-      const p = this.particles[i];
-      if (!p.active) continue;
+    if (this.activeCount <= 0) return;
 
-      dirty = true;
+    let colorSwapped = false;
+    let i = 0;
+    while (i < this.activeCount) {
+      const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
+        const lastIdx = this.activeCount - 1;
         p.active = false;
-        this.dummy.scale.set(0, 0, 0);
-        this.dummy.updateMatrix();
-        this.mesh.setMatrixAt(i, this.dummy.matrix);
+        if (i !== lastIdx) {
+          const last = this.particles[lastIdx];
+          this.particles[i] = last;
+          this.particles[lastIdx] = p;
+          this.mesh.setColorAt(i, last.color);
+          colorSwapped = true;
+        }
+        this.activeCount = lastIdx;
         continue;
       }
 
@@ -145,13 +168,15 @@ export class ParticleSystem {
       this.dummy.scale.set(s, s, s);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
-      this.mesh.setColorAt(i, p.color);
+      i++;
     }
 
-    if (dirty) {
-      this.mesh.instanceMatrix.needsUpdate = true;
-      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.count = this.activeCount;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (colorSwapped && this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
     }
+    this.mesh.visible = this.activeCount > 0;
   }
 
   public dispose(): void {

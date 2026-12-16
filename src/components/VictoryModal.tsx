@@ -1,6 +1,8 @@
 import React from 'react';
 import { Coins, Home, RotateCcw, Skull, Sparkles, Timer, Trophy } from 'lucide-react';
 import type { Language, LeaderboardEntry, RunStats } from '../types/game';
+import { CHARACTER_SKINS } from '../game/constants';
+import { runnerPortraits } from '../game/CharacterMesh';
 import { formatTimeMs, getBestEntriesForMode } from '../storage/persistence';
 import { t } from '../i18n/translations';
 
@@ -72,17 +74,34 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           <div className="victory-leaderboard">
             <h4>{t(language, 'bestTimes')}</h4>
             <ul className="records-list">
-              {bestRuns.map((entry, idx) => (
-                <li key={entry.id} className="record-row">
-                  <span className="record-rank">#{idx + 1}</span>
-                  <span className="record-time mono-time">
-                    {formatTimeMs(entry.timeMs)}
-                  </span>
-                  <span className="record-falls">
-                    {entry.falls} {t(language, 'fallsLabel')}
-                  </span>
-                </li>
-              ))}
+              {bestRuns.map((entry, idx) => {
+                const charId = entry.characterId === 'girl' ? 'girl' : 'boy';
+                const portrait = runnerPortraits[charId];
+                const skin =
+                  CHARACTER_SKINS.find((s) => s.id === entry.skinId) ?? CHARACTER_SKINS[0];
+                return (
+                  <li key={entry.id} className="record-row lb-entry-row">
+                    <span className="record-rank">#{idx + 1}</span>
+                    <span
+                      className="lb-avatar-badge"
+                      style={{ borderColor: skin.accent }}
+                    >
+                      {portrait ? (
+                        <img src={portrait} alt={charId === 'girl' ? 'Maya' : 'Leo'} />
+                      ) : (
+                        <span>{charId === 'girl' ? 'M' : 'L'}</span>
+                      )}
+                    </span>
+                    <span className="record-name">{entry.nickname}</span>
+                    <span className="record-time mono-time">
+                      {formatTimeMs(entry.timeMs)}
+                    </span>
+                    <span className="record-falls">
+                      {entry.falls} {t(language, 'fallsLabel')}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}

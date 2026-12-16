@@ -3,10 +3,12 @@ import crypto from 'node:crypto';
 export interface ActiveRunSession {
   runId: string;
   token: string;
+  playerId?: string;
   nickname: string;
   mode: 'checkpoint' | 'classic';
   characterId: 'boy' | 'girl';
   skinId: string;
+  showHalo: boolean;
   serverStartMs: number;
   lastCheckpointFloor: number;
   lastCheckpointMs: number;
@@ -17,6 +19,7 @@ export interface ActiveRunSession {
 export interface StoredLeaderboardRecord {
   id: string;
   runId: string;
+  playerId?: string;
   nickname: string;
   timeMs: number;
   falls: number;
@@ -24,6 +27,7 @@ export interface StoredLeaderboardRecord {
   mode: 'checkpoint' | 'classic';
   characterId: 'boy' | 'girl';
   skinId: string;
+  showHalo?: boolean;
   dateIso: string;
 }
 
@@ -45,6 +49,12 @@ export const DEFAULT_VERIFIER_CONFIG: VerifierConfig = {
   // Max tolerated client vs server wall-clock drift (e.g. pause exclusions or latency)
   maxClientDriftMs: Number(process.env.MAX_CLIENT_DRIFT_MS ?? 15000),
 };
+
+export function sanitizePlayerId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const clean = raw.replace(/[^a-zA-Z0-9_-]/g, '').trim().slice(0, 64);
+  return clean.length >= 8 ? clean : undefined;
+}
 
 export function sanitizeAlias(raw: unknown): string {
   if (typeof raw !== 'string') return 'Climber';
@@ -93,10 +103,12 @@ export class LeaderboardEngine {
 
   public startRun(
     params: {
+      playerId?: string;
       nickname?: string;
       mode?: string;
       characterId?: string;
       skinId?: string;
+      showHalo?: boolean;
     },
     nowMs = Date.now()
   ): { runId: string; runToken: string; serverStartMs: number; nickname: string } {
@@ -105,15 +117,19 @@ export class LeaderboardEngine {
     const mode = params.mode === 'classic' ? 'classic' : 'checkpoint';
     const characterId = params.characterId === 'girl' ? 'girl' : 'boy';
     const skinId = typeof params.skinId === 'string' ? params.skinId.slice(0, 16) : 'crimson';
+    const showHalo = params.showHalo !== false;
     const nickname = sanitizeAlias(params.nickname);
+    const playerId = sanitizePlayerId(params.playerId);
 
     this.sessions.set(runId, {
       runId,
       token: runToken,
+      playerId,
       nickname,
       mode,
       characterId,
       skinId,
+      showHalo,
       serverStartMs: nowMs,
       lastCheckpointFloor: 0,
       lastCheckpointMs: nowMs,
@@ -180,7 +196,11 @@ export class LeaderboardEngine {
       clientElapsedMs: number;
       falls: number;
       coins?: number;
+      playerId?: string;
       nickname?: string;
+      characterId?: string;
+      skinId?: string;
+      showHalo?: boolean;
     },
     nowMs = Date.now()
   ): {
@@ -224,34 +244,59 @@ export class LeaderboardEngine {
     );
 
     session.completed = true;
+    const playerId = sanitizePlayerId(params.playerId) ?? session.playerId;
     const nickname = params.nickname
       ? sanitizeAlias(params.nickname)
       : session.nickname;
+    const characterId =
+      params.characterId === 'girl'
+        ? 'girl'
+        : params.characterId === 'boy'
+          ? 'boy'
+          : session.characterId;
+    const skinId =
+      typeof params.skinId === 'string' && params.skinId.trim()
+        ? params.skinId.slice(0, 16)
+        : session.skinId;
+    const showHalo =
+      typeof params.showHalo === 'boolean' ? params.showHalo : session.showHalo;
     const falls = Math.max(0, Math.min(9999, Math.floor(Number(params.falls) || 0)));
     const coins = Math.max(0, Math.min(500, Math.floor(Number(params.coins) || 0)));
 
     const newRecord: StoredLeaderboardRecord = {
       id: crypto.randomUUID(),
       runId: session.runId,
+      playerId,
       nickname,
       timeMs: authoritativeMs,
       falls,
       coins,
       mode: session.mode,
-      characterId: session.characterId,
-      skinId: session.skinId,
+      characterId,
+      skinId,
+      showHalo,
       dateIso: new Date(nowMs).toISOString(),
     };
 
-    // Update player's personal best for this mode if improved (prevents spam flooding)
-    const existingIdx = this.records.findIndex(
-      (r) =>
-        r.mode === session.mode &&
-        r.nickname.toLowerCase() === nickname.toLowerCase()
-    );
+    // Match by permanent playerId first (independent of display name!), falling back to legacy nickname match
+    const existingIdx = this.records.findIndex((r) => {
+      if (r.mode !== session.mode) return false;
+      if (playerId && r.playerId) return r.playerId === playerId;
+      return r.nickname.toLowerCase() === nickname.toLowerCase();
+    });
     if (existingIdx >= 0) {
       if (newRecord.timeMs < this.records[existingIdx].timeMs) {
         this.records[existingIdx] = newRecord;
+      } else {
+        // Keep best time, but keep player's latest display name & character customization synced!
+        this.records[existingIdx] = {
+          ...this.records[existingIdx],
+          playerId: playerId ?? this.records[existingIdx].playerId,
+          nickname,
+          characterId,
+          skinId,
+          showHalo,
+        };
       }
     } else {
       this.records.push(newRecord);
@@ -259,8 +304,10 @@ export class LeaderboardEngine {
 
     const sortedMode = this.getLeaderboard(session.mode, 100);
     const rank =
-      sortedMode.findIndex(
-        (r) => r.nickname.toLowerCase() === nickname.toLowerCase()
+      sortedMode.findIndex((r) =>
+        playerId && r.playerId
+          ? r.playerId === playerId
+          : r.nickname.toLowerCase() === nickname.toLowerCase()
       ) + 1;
 
     return {
@@ -269,6 +316,50 @@ export class LeaderboardEngine {
       rank: rank > 0 ? rank : sortedMode.length,
       top3: sortedMode.slice(0, 3),
     };
+  }
+
+  /**
+   * Synchronizes display name and character appearance across all verified records
+   * owned by a persistent playerId without altering their verified completion times.
+   */
+  public syncPlayerProfile(params: {
+    playerId?: string;
+    nickname?: string;
+    characterId?: string;
+    skinId?: string;
+    showHalo?: boolean;
+  }): { ok: boolean; updated: number } {
+    const playerId = sanitizePlayerId(params.playerId);
+    if (!playerId) return { ok: false, updated: 0 };
+
+    const nickname = params.nickname ? sanitizeAlias(params.nickname) : undefined;
+    const characterId =
+      params.characterId === 'girl'
+        ? 'girl'
+        : params.characterId === 'boy'
+          ? 'boy'
+          : undefined;
+    const skinId =
+      typeof params.skinId === 'string' && params.skinId.trim()
+        ? params.skinId.slice(0, 16)
+        : undefined;
+    const showHalo = typeof params.showHalo === 'boolean' ? params.showHalo : undefined;
+
+    let updated = 0;
+    for (let i = 0; i < this.records.length; i++) {
+      const r = this.records[i];
+      if (r.playerId === playerId) {
+        this.records[i] = {
+          ...r,
+          nickname: nickname ?? r.nickname,
+          characterId: characterId ?? r.characterId,
+          skinId: skinId ?? r.skinId,
+          showHalo: showHalo ?? r.showHalo,
+        };
+        updated++;
+      }
+    }
+    return { ok: true, updated };
   }
 
   public getLeaderboard(

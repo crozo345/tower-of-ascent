@@ -367,10 +367,12 @@ export class CharacterMesh {
   private climbBlend = 0;
 
   constructor(
-    scene: THREE.Scene,
+    scene: THREE.Object3D,
     initialCharacter: CharacterId = 'boy',
-    initialSkin: CharacterSkin = CHARACTER_SKINS[0]
+    initialSkin: CharacterSkin = CHARACTER_SKINS[0],
+    options?: { podiumMode?: boolean }
   ) {
+    const podiumMode = Boolean(options?.podiumMode);
     this.haloMat = new THREE.MeshStandardMaterial({
       color: initialSkin.accent,
       emissive: initialSkin.primary,
@@ -393,12 +395,19 @@ export class CharacterMesh {
     this.haloMesh.rotation.x = Math.PI / 2;
     this.haloMesh.position.set(0, 0.72, 0);
 
-    // Cartoon X-Ray Skeleton & Crackling Electric Arcs (shown when zapped by Electric Taser!)
-    const shockVfx = this.buildCartoonXRaySkeleton();
-    this.shockSkeletonGroup = shockVfx.skeletonGroup;
-    this.shockArcsGroup = shockVfx.arcsGroup;
-    this.shockArcMeshes = shockVfx.arcMeshes;
-    this.root.add(this.shockSkeletonGroup, this.shockArcsGroup);
+    // Cartoon X-Ray Skeleton & Crackling Electric Arcs (skip heavy geometry for static podium statues!)
+    if (podiumMode) {
+      this.shockSkeletonGroup = new THREE.Group();
+      this.shockSkeletonGroup.visible = false;
+      this.shockArcsGroup = new THREE.Group();
+      this.shockArcsGroup.visible = false;
+    } else {
+      const shockVfx = this.buildCartoonXRaySkeleton();
+      this.shockSkeletonGroup = shockVfx.skeletonGroup;
+      this.shockArcsGroup = shockVfx.arcsGroup;
+      this.shockArcMeshes = shockVfx.arcMeshes;
+      this.root.add(this.shockSkeletonGroup, this.shockArcsGroup);
+    }
 
     this.setCharacter(initialCharacter);
     scene.add(this.root);
@@ -414,7 +423,10 @@ export class CharacterMesh {
     this.materials.push(shadowMat);
     this.shadowIndicator = new THREE.Mesh(shadowGeom, shadowMat);
     this.shadowIndicator.renderOrder = 2;
-    scene.add(this.shadowIndicator);
+    this.shadowIndicator.visible = !podiumMode;
+    if (!podiumMode) {
+      scene.add(this.shadowIndicator);
+    }
   }
 
   private buildFallback(girl: boolean): CharacterRig {
@@ -2001,6 +2013,55 @@ export class CharacterMesh {
     rig.rightForearm.rotation.x = forearmBend;
     rig.leftShoulder.rotation.x += leftArmCounter;
     rig.leftShoulder.rotation.z = Math.min(-0.24, rig.leftShoulder.rotation.z - armOut * 0.3);
+  }
+
+  /**
+   * Lightweight, zero-allocation heroic idle & champion pose for 3D Lobby Hall of Fame podiums.
+   * Uses the exact gameplay rig while keeping per-frame CPU overhead minimal.
+   */
+  public updatePodiumIdle(simTime: number, rank: 1 | 2 | 3): void {
+    const rig = this.activeRig;
+    const phase = simTime * 2.1 + rank * 1.4;
+    const breathe = Math.sin(phase) * 0.018;
+
+    rig.hips.position.set(0, 0.78 + breathe, 0);
+    rig.hips.rotation.set(0, 0, 0);
+    rig.torso.rotation.set(0.03, Math.sin(simTime * 0.8 + rank) * 0.08, 0);
+    rig.head.rotation.set(
+      Math.sin(phase * 0.7) * 0.05,
+      Math.sin(simTime * 0.9 + rank * 1.1) * 0.14,
+      0
+    );
+
+    if (rank === 1) {
+      // Champion #1 proud raised victory wave!
+      rig.rightShoulder.rotation.set(-2.35 + Math.sin(simTime * 3.8) * 0.16, 0, 0.34);
+      rig.rightForearm.rotation.set(-0.35 + Math.sin(simTime * 3.8) * 0.18, 0, 0);
+      rig.leftShoulder.rotation.set(0.1, 0, -0.22);
+      rig.leftForearm.rotation.set(-0.32, 0, 0);
+    } else if (rank === 2) {
+      // #2 confident athletic stance
+      rig.leftShoulder.rotation.set(-0.12, 0, -0.26);
+      rig.leftForearm.rotation.set(-0.42, 0, 0);
+      rig.rightShoulder.rotation.set(0.12, 0, 0.24);
+      rig.rightForearm.rotation.set(-0.28, 0, 0);
+    } else {
+      // #3 relaxed proud pose
+      rig.leftShoulder.rotation.set(0.08, 0, -0.22);
+      rig.leftForearm.rotation.set(-0.26, 0, 0);
+      rig.rightShoulder.rotation.set(-0.1, 0, 0.24);
+      rig.rightForearm.rotation.set(-0.38, 0, 0);
+    }
+
+    rig.leftHip.rotation.set(0.04, 0, -0.04);
+    rig.leftShin.rotation.set(0.04, 0, 0);
+    rig.rightHip.rotation.set(-0.04, 0, 0.04);
+    rig.rightShin.rotation.set(0.04, 0, 0);
+
+    if (this.haloMesh.visible) {
+      this.haloMesh.rotation.z = simTime * 1.4;
+      this.haloMesh.position.y = (this.activeId === 'girl' ? 0.86 : 0.72) + Math.sin(simTime * 2.8) * 0.025;
+    }
   }
 
   public dispose(): void {

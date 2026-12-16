@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { classifyDeviceProfile, PerformanceGovernor } from '../PerformanceGovernor';
+import {
+  classifyDeviceProfile,
+  getQualityProfileSpec,
+  PerformanceGovernor,
+} from '../PerformanceGovernor';
 
 function feedSeconds(
   gov: PerformanceGovernor,
@@ -79,5 +83,62 @@ describe('Smart PerformanceGovernor', () => {
     const rtx = classifyDeviceProfile(mockGl('ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Direct3D11)'));
     expect(rtx.deviceClass).toBe('high-end');
     expect(rtx.recommendedQuality).toBe('high');
+  });
+
+  it('ignores isolated single-frame spikes without triggering false downgrades', () => {
+    const gov = new PerformanceGovernor('high', true);
+    feedSeconds(gov, 4.0, 60); // finish warmup
+    let downgrades = 0;
+    for (let f = 0; f < 600; f++) {
+      // Isolated 160ms GC/OS spike once every 90 frames while running smoothly at 60 FPS
+      const dt = f > 0 && f % 90 === 0 ? 0.16 : 1 / 60;
+      const adj = gov.sample(dt, true);
+      if (adj && adj.reason !== 'recovered') downgrades++;
+    }
+    expect(downgrades).toBe(0);
+    expect(gov.currentQuality).toBe('high');
+  });
+
+  it('recovers gradually across multiple tiers after temporary throttling without getting stuck in low mode', () => {
+    const gov = new PerformanceGovernor('high', true);
+    feedSeconds(gov, 4.0, 60); // finish warmup
+    // Temporary severe thermal throttle -> drops high -> low
+    feedSeconds(gov, 2.5, 16);
+    expect(gov.currentQuality).toBe('low');
+
+    // Performance stabilizes back at silky 60 FPS -> recovers low -> medium -> high!
+    feedSeconds(gov, 55.0, 60);
+    expect(gov.currentQuality).toBe('high');
+    expect(gov.getTelemetry().recoveries).toBeGreaterThanOrEqual(2);
+  });
+
+  it('dampens oscillation when an upgraded tier immediately struggles again', () => {
+    const gov = new PerformanceGovernor('high', true);
+    feedSeconds(gov, 4.0, 60);
+    feedSeconds(gov, 3.6, 30); // high -> medium
+    expect(gov.currentQuality).toBe('medium');
+
+    // Recover medium -> high after cooldown + steady 60 FPS
+    feedSeconds(gov, 7.5, 60);
+    feedSeconds(gov, 16.0, 60);
+    expect(gov.currentQuality).toBe('high');
+
+    // Immediately struggles on high -> drops back to medium and blocks high re-entry for 90s!
+    feedSeconds(gov, 8.5, 30);
+    feedSeconds(gov, 3.6, 30);
+    expect(gov.currentQuality).toBe('medium');
+
+    // Even 30s of 60 FPS won't oscillate back to high during the 90s anti-oscillation window
+    feedSeconds(gov, 30.0, 60);
+    expect(gov.currentQuality).toBe('medium');
+  });
+
+  it('preserves sharp rendering resolution and vibrant lighting across performance profiles', () => {
+    expect(getQualityProfileSpec('high').profileName).toBe('high');
+    expect(getQualityProfileSpec('medium').profileName).toBe('balanced');
+    expect(getQualityProfileSpec('low').profileName).toBe('performance');
+    expect(getQualityProfileSpec('low').maxPixelRatio).toBeGreaterThanOrEqual(1.0);
+    expect(getQualityProfileSpec('ultra-low').maxPixelRatio).toBeGreaterThanOrEqual(0.9);
+    expect(getQualityProfileSpec('low').fillLightIntensity).toBeGreaterThan(0.9);
   });
 });

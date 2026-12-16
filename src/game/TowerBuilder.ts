@@ -49,6 +49,11 @@ export interface BuiltTower {
   updateEffects: (dt:number,simTime:number) => void;
   setVisibleFloorRange: (centerFloor: number | null) => void;
   setPerformanceMode: (ultraLow: boolean) => void;
+  setAdaptiveProfile: (opts: {
+    floorLodRadius: 1 | 2 | 3;
+    decorativeLevel: 'full' | 'reduced' | 'minimal';
+    podiumAnimIntervalSec: number;
+  }) => void;
   updateHallOfFame: (entries: LeaderboardEntry[], status: LeaderboardSourceStatus) => void;
   resetDynamic: () => void;
   resetCollectibles: () => void;
@@ -743,39 +748,59 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
   const _offset = new THREE.Vector3();
   const _pivot = new THREE.Vector3();
 
-  let ultraLowPerformance = false;
+  let decorativeLevel: 'full' | 'reduced' | 'minimal' = 'full';
+  let floorLodRadius: 1 | 2 | 3 = 3;
+  let podiumAnimIntervalSec = 0;
+  let lastPodiumAnimTime = -1;
+  let floatBlockFrameToggle = false;
   let lastCenterFloor: number | null = null;
 
   /**
-   * Ultra-Low Performance Mode cuts exterior decorative draw calls & tightens floor LOD
-   * to keep frames buttery-smooth on budget phones and low-end GPUs.
+   * Fine-grained Adaptive Quality control for the 3D Tower world.
+   * Scales exterior decorative draw calls, InstancedMesh cadence, podium idle cadence,
+   * and vertical floor LOD radius while preserving 100% of main gameplay geometry & readability.
    */
-  const setPerformanceMode = (ultraLow: boolean): void => {
-    ultraLowPerformance = ultraLow;
+  const setAdaptiveProfile = (opts: {
+    floorLodRadius: 1 | 2 | 3;
+    decorativeLevel: 'full' | 'reduced' | 'minimal';
+    podiumAnimIntervalSec: number;
+  }): void => {
+    floorLodRadius = opts.floorLodRadius;
+    decorativeLevel = opts.decorativeLevel;
+    podiumAnimIntervalSec = opts.podiumAnimIntervalSec;
+    const showDecor = decorativeLevel !== 'minimal';
     for (let i = 0; i < orbitRings.length; i++) {
-      orbitRings[i].mesh.visible = !ultraLow;
+      orbitRings[i].mesh.visible = showDecor;
     }
-    floatBlocks.visible = !ultraLow;
-    motePoints.visible = !ultraLow;
+    floatBlocks.visible = showDecor;
+    motePoints.visible = decorativeLevel === 'full';
     setVisibleFloorRange(lastCenterFloor);
+  };
+
+  const setPerformanceMode = (ultraLow: boolean): void => {
+    setAdaptiveProfile({
+      floorLodRadius: ultraLow ? 1 : 3,
+      decorativeLevel: ultraLow ? 'minimal' : 'full',
+      podiumAnimIntervalSec: ultraLow ? 1 / 12 : 0,
+    });
   };
 
   /**
    * Vertical Floor Visibility Culling (LOD):
    * - Pass `null` during Start Menu Exterior Orbit to show ALL 10 floors + base + summit!
-   * - Pass player's `currentFloor` during gameplay to render `[floor-2 .. floor+3]` (or `+-1` on Ultra-Low)
-   *   keeping draw calls low and FPS buttery smooth on mobile devices!
+   * - Pass player's `currentFloor` during gameplay to render `[floor-R .. floor+R]`
+   *   keeping draw calls low and FPS buttery smooth across High / Balanced / Performance profiles.
    */
   const setVisibleFloorRange = (centerFloor: number | null): void => {
     lastCenterFloor = centerFloor;
-    realm.world.visible = centerFloor === null && !ultraLowPerformance;
+    realm.world.visible = centerFloor === null;
     if (centerFloor === null) {
       for (let i = 0; i < floorGroups.length; i++) {
         floorGroups[i].visible = true;
       }
       return;
     }
-    const maxDist = ultraLowPerformance ? 1 : 3;
+    const maxDist = floorLodRadius;
     for (let i = 0; i < floorGroups.length; i++) {
       const dist = Math.abs(i - centerFloor);
       floorGroups[i].visible =
@@ -785,35 +810,48 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
 
   const updateEffects = (dt: number, simTime: number): void => {
     if (realm.world.visible) realm.tick(simTime);
-    // Hall of Fame Lobby animations (only when Lobby visible)
+    // Hall of Fame Lobby animations (only when Lobby visible, throttled on Balanced/Performance)
     if (floorGroups[0].visible) {
       lobby.update(simTime);
-      hallOfFame.updateAnimation(simTime);
+      if (
+        podiumAnimIntervalSec <= 0 ||
+        simTime - lastPodiumAnimTime >= podiumAnimIntervalSec ||
+        simTime < lastPodiumAnimTime
+      ) {
+        lastPodiumAnimTime = simTime;
+        hallOfFame.updateAnimation(simTime);
+      }
     }
 
-    if (!ultraLowPerformance) {
+    if (decorativeLevel !== 'minimal') {
       for (let i = 0; i < orbitRings.length; i++) {
         const or = orbitRings[i];
         or.mesh.rotation.y = simTime * or.speed;
         or.mesh.position.y = or.baseY + Math.sin(simTime * 0.8 + i * 1.5) * 2.0;
       }
 
-      for (let i = 0; i < floatBlockMeta.length; i++) {
-        const fb = floatBlockMeta[i];
-        const a = fb.angle + simTime * 0.025;
-        fbDummy.position.set(
-          Math.cos(a) * fb.radius,
-          fb.baseY + Math.sin(simTime * fb.bobSpeed + fb.phase) * 1.8,
-          Math.sin(a) * fb.radius
-        );
-        fbDummy.rotation.set(simTime * fb.rotSpeed * 0.5, simTime * fb.rotSpeed, 0.15);
-        fbDummy.scale.set(fb.sx, fb.sy, fb.sz);
-        fbDummy.updateMatrix();
-        floatBlocks.setMatrixAt(i, fbDummy.matrix);
+      // On 'reduced' (Balanced), update distant floating blocks at half-rate (30Hz) — visually identical, 50% less matrix work!
+      floatBlockFrameToggle = !floatBlockFrameToggle;
+      if (decorativeLevel === 'full' || floatBlockFrameToggle) {
+        for (let i = 0; i < floatBlockMeta.length; i++) {
+          const fb = floatBlockMeta[i];
+          const a = fb.angle + simTime * 0.025;
+          fbDummy.position.set(
+            Math.cos(a) * fb.radius,
+            fb.baseY + Math.sin(simTime * fb.bobSpeed + fb.phase) * 1.8,
+            Math.sin(a) * fb.radius
+          );
+          fbDummy.rotation.set(simTime * fb.rotSpeed * 0.5, simTime * fb.rotSpeed, 0.15);
+          fbDummy.scale.set(fb.sx, fb.sy, fb.sz);
+          fbDummy.updateMatrix();
+          floatBlocks.setMatrixAt(i, fbDummy.matrix);
+        }
+        if (floatBlockMeta.length) floatBlocks.instanceMatrix.needsUpdate = true;
       }
-      if (floatBlockMeta.length) floatBlocks.instanceMatrix.needsUpdate = true;
 
-      motePoints.rotation.y = simTime * 0.04;
+      if (motePoints.visible) {
+        motePoints.rotation.y = simTime * 0.04;
+      }
     }
     if (floorGroups[11].visible) {
       victoryFinish.update(simTime);
@@ -1011,6 +1049,7 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
     updateEffects,
     setVisibleFloorRange,
     setPerformanceMode,
+    setAdaptiveProfile,
     updateHallOfFame,
     resetDynamic,
     resetCollectibles,

@@ -8,7 +8,9 @@ import type {
 import {
   getBestEntriesForMode,
   loadLeaderboard,
+  loadPlayerId,
   recordLeaderboardRun,
+  syncLocalLeaderboardProfile,
 } from '../storage/persistence';
 
 export interface ActiveServerRun {
@@ -86,10 +88,12 @@ export class LeaderboardService {
   }
 
   public async startRunSession(params: {
+    playerId?: string;
     nickname: string;
     mode: GameMode;
     characterId: CharacterId;
     skinId: CharacterSkinId;
+    showHalo?: boolean;
   }): Promise<void> {
     this.activeRun = null;
     this.lastReportedFloor = 0;
@@ -101,7 +105,10 @@ export class LeaderboardService {
       const res = await fetch(`${this.apiBaseUrl}/api/runs/start`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params),
+        body: JSON.stringify({
+          ...params,
+          playerId: params.playerId ?? loadPlayerId(),
+        }),
       });
       if (!res.ok) return;
       const json = (await res.json()) as {
@@ -141,6 +148,7 @@ export class LeaderboardService {
   }
 
   public async submitCompletion(params: {
+    playerId?: string;
     nickname: string;
     elapsedMs: number;
     falls: number;
@@ -148,6 +156,7 @@ export class LeaderboardService {
     mode: GameMode;
     characterId: CharacterId;
     skinId: CharacterSkinId;
+    showHalo?: boolean;
   }): Promise<{
     entries: LeaderboardEntry[];
     isNewBest: boolean;
@@ -169,8 +178,11 @@ export class LeaderboardService {
     }
     this.completedCurrentRun = true;
 
+    const playerId = params.playerId ?? loadPlayerId();
+
     // Always record locally immediately for zero data loss
     const localRes = recordLeaderboardRun({
+      playerId,
       nickname: params.nickname,
       timeMs: Math.round(params.elapsedMs),
       falls: params.falls,
@@ -178,6 +190,7 @@ export class LeaderboardService {
       mode: params.mode,
       characterId: params.characterId,
       skinId: params.skinId,
+      showHalo: params.showHalo ?? true,
     });
     const bestLocal = getBestEntriesForMode(localRes.entries, params.mode, 20);
     this.lastSubmittedEntries = bestLocal;
@@ -204,7 +217,11 @@ export class LeaderboardService {
           clientElapsedMs: Math.round(params.elapsedMs),
           falls: params.falls,
           coins: params.coins,
+          playerId,
           nickname: params.nickname,
+          characterId: params.characterId,
+          skinId: params.skinId,
+          showHalo: params.showHalo ?? true,
         }),
       });
       const json = (await res.json()) as {
@@ -226,6 +243,44 @@ export class LeaderboardService {
         globalRank: null,
         status: 'offline',
       };
+    }
+  }
+
+  /**
+   * Live-syncs a player's display name and character customization (characterId, skinId, showHalo)
+   * across both local storage and the global leaderboard backend.
+   */
+  public async syncProfile(params: {
+    playerId?: string;
+    nickname: string;
+    characterId: CharacterId;
+    skinId: CharacterSkinId;
+    showHalo: boolean;
+  }): Promise<void> {
+    const playerId = params.playerId ?? loadPlayerId();
+    syncLocalLeaderboardProfile({
+      playerId,
+      nickname: params.nickname,
+      characterId: params.characterId,
+      skinId: params.skinId,
+      showHalo: params.showHalo,
+    });
+
+    if (!this.isOnlineConfigured() || !this.apiBaseUrl) return;
+    try {
+      await fetch(`${this.apiBaseUrl}/api/leaderboard/profile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId,
+          nickname: params.nickname,
+          characterId: params.characterId,
+          skinId: params.skinId,
+          showHalo: params.showHalo,
+        }),
+      });
+    } catch {
+      // Offline — local sync already persisted cleanly
     }
   }
 }
