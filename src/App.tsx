@@ -322,39 +322,14 @@ export const App: React.FC = () => {
       onCoinCollected: (_runCoins, totalWallet) => {
         setWalletCoins(totalWallet);
       },
-      onAutoQualityChange: (nextQuality, reason, measuredFps) => {
+      onAutoQualityChange: (nextQuality) => {
+        // Adapt silently in the background without disturbing the player with a "lowered graphics" notice
         setSettings((prev) => {
           if (prev.quality === nextQuality) return prev;
           const updated = { ...prev, quality: nextQuality };
           saveSettings(updated);
           return updated;
         });
-        const lang = settingsRef.current.language;
-        const qLabel =
-          nextQuality === 'ultra-low'
-            ? lang === 'ar'
-              ? 'أقل درجة (أقصى فريمات)'
-              : 'Ultra-Low (Max FPS)'
-            : nextQuality === 'low'
-              ? lang === 'ar'
-                ? 'منخفضة'
-                : 'Low'
-              : nextQuality === 'medium'
-                ? lang === 'ar'
-                  ? 'متوسطة'
-                  : 'Medium'
-                : lang === 'ar'
-                  ? 'عالية'
-                  : 'High';
-        const msg =
-          reason === 'recovered'
-            ? lang === 'ar'
-              ? `⚡ التحسين الذكي: تم رفع الرسوميات إلى ${qLabel} (${measuredFps} FPS)`
-              : `⚡ Smart Boost: Upgraded graphics to ${qLabel} (${measuredFps} FPS)`
-            : lang === 'ar'
-              ? `⚡ التحسين الذكي: تم خفض الرسوميات إلى ${qLabel} لرفع الفريمات`
-              : `⚡ Smart Boost: Lowered graphics to ${qLabel} for smoother FPS`;
-        showToastNotice(msg, 'info');
       },
       onToast: (type, floorIndex) => {
         const lang = settingsRef.current.language;

@@ -133,12 +133,25 @@ describe('Smart PerformanceGovernor', () => {
     expect(gov.currentQuality).toBe('medium');
   });
 
-  it('preserves sharp rendering resolution and vibrant lighting across performance profiles', () => {
-    expect(getQualityProfileSpec('high').profileName).toBe('high');
-    expect(getQualityProfileSpec('medium').profileName).toBe('balanced');
-    expect(getQualityProfileSpec('low').profileName).toBe('performance');
-    expect(getQualityProfileSpec('low').maxPixelRatio).toBeGreaterThanOrEqual(1.0);
-    expect(getQualityProfileSpec('ultra-low').maxPixelRatio).toBeGreaterThanOrEqual(0.9);
-    expect(getQualityProfileSpec('low').fillLightIntensity).toBeGreaterThan(0.9);
+  it('preserves sharp rendering resolution, identical lighting/IBL, and smooth animations across performance profiles', () => {
+    const high = getQualityProfileSpec('high');
+    const med = getQualityProfileSpec('medium');
+    const low = getQualityProfileSpec('low');
+    const ultra = getQualityProfileSpec('ultra-low');
+
+    expect(high.profileName).toBe('high');
+    expect(med.profileName).toBe('balanced');
+    expect(low.profileName).toBe('performance');
+    expect(low.maxPixelRatio).toBeGreaterThanOrEqual(1.0);
+    expect(ultra.maxPixelRatio).toBeGreaterThanOrEqual(0.9);
+    // Identical lighting & IBL across every tier so adaptive switches never dim or shift colors
+    expect(low.useEnvironmentIbl).toBe(true);
+    expect(ultra.useEnvironmentIbl).toBe(true);
+    expect(low.fillLightIntensity).toBe(high.fillLightIntensity);
+    expect(low.sunLightIntensity).toBe(high.sunLightIntensity);
+    expect(low.playerLightIntensity).toBe(high.playerLightIntensity);
+    expect(low.shadowsEnabled).toBe(true);
+    expect(low.podiumAnimIntervalSec).toBe(0);
+    expect(ultra.podiumAnimIntervalSec).toBe(0);
   });
 });

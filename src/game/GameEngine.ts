@@ -138,6 +138,10 @@ export class GameEngine {
   private hudEmitTimer = 0;
   private shadowFrameCounter = 0;
   private shadowUpdateStride = 2;
+  private appliedShadowMapSize = 0;
+  private appliedPixelRatio = 0;
+  private readonly _prevPlayerPos = new THREE.Vector3();
+  private readonly _renderPlayerPos = new THREE.Vector3();
   private readonly _scratchMenuBurst = new THREE.Vector3();
   private readonly _scratchCelebratePos = new THREE.Vector3();
   private readonly _scratchVictoryCam = new THREE.Vector3();
@@ -172,13 +176,13 @@ export class GameEngine {
 
     // 1. Renderer
     this.renderer = new THREE.WebGLRenderer({
-      antialias: initialSettings.quality !== 'low',
+      antialias: initialSettings.quality !== 'ultra-low',
       powerPreference: 'high-performance',
       alpha: false,
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.94;
-    this.renderer.shadowMap.enabled = initialSettings.quality !== 'low';
+    this.renderer.shadowMap.enabled = initialSettings.quality !== 'ultra-low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.domElement.style.display = 'block';
@@ -207,7 +211,7 @@ export class GameEngine {
 
     this.sunLight = new THREE.DirectionalLight('#fff2e0', 1.08);
     this.sunLight.position.set(28, 160, 34);
-    this.sunLight.castShadow = initialSettings.quality !== 'low';
+    this.sunLight.castShadow = initialSettings.quality !== 'ultra-low';
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 95;
     const shadowBound = 24;
@@ -315,23 +319,36 @@ export class GameEngine {
     if (next.quality !== this.appliedQuality) {
       this.appliedQuality = next.quality;
       const spec = getQualityProfileSpec(next.quality);
-      this.renderer.setPixelRatio(Math.min(spec.maxPixelRatio, dpr));
-      this.renderer.shadowMap.enabled = spec.shadowsEnabled;
-      this.sunLight.castShadow = spec.shadowsEnabled;
+      const targetPixelRatio = Math.min(spec.maxPixelRatio, dpr);
+      const pixelRatioChanged = Math.abs(targetPixelRatio - this.appliedPixelRatio) > 0.005;
+      if (pixelRatioChanged) {
+        this.appliedPixelRatio = targetPixelRatio;
+        this.renderer.setPixelRatio(targetPixelRatio);
+      }
+
+      if (this.renderer.shadowMap.enabled !== spec.shadowsEnabled) {
+        this.renderer.shadowMap.enabled = spec.shadowsEnabled;
+        this.sunLight.castShadow = spec.shadowsEnabled;
+      }
       this.shadowUpdateStride = spec.shadowUpdateStride;
       if (spec.shadowsEnabled) {
         this.renderer.shadowMap.autoUpdate = false;
         this.renderer.shadowMap.needsUpdate = true;
-        this.sunLight.shadow.mapSize.set(spec.shadowMapSize, spec.shadowMapSize);
         this.sunLight.shadow.camera.left = -spec.shadowFrustumBound;
         this.sunLight.shadow.camera.right = spec.shadowFrustumBound;
         this.sunLight.shadow.camera.top = spec.shadowFrustumBound;
         this.sunLight.shadow.camera.bottom = -spec.shadowFrustumBound;
         this.sunLight.shadow.camera.updateProjectionMatrix();
-        this.sunLight.shadow.map?.dispose();
-        this.sunLight.shadow.map = null;
+        if (this.appliedShadowMapSize !== spec.shadowMapSize) {
+          this.appliedShadowMapSize = spec.shadowMapSize;
+          this.sunLight.shadow.mapSize.set(spec.shadowMapSize, spec.shadowMapSize);
+          this.sunLight.shadow.map?.dispose();
+          this.sunLight.shadow.map = null;
+        }
       }
-      this.scene.environment = spec.useEnvironmentIbl ? this.cachedEnvironment : null;
+      if (spec.useEnvironmentIbl && this.scene.environment !== this.cachedEnvironment) {
+        this.scene.environment = this.cachedEnvironment;
+      }
       this.fillLight.intensity = spec.fillLightIntensity;
       this.sunLight.intensity = spec.sunLightIntensity;
       this.particles.setDensityScale(spec.particleDensity);
@@ -342,7 +359,9 @@ export class GameEngine {
         decorativeLevel: spec.decorativeLevel,
         podiumAnimIntervalSec: spec.podiumAnimIntervalSec,
       });
-      this.handleResize();
+      if (pixelRatioChanged) {
+        this.handleResize();
+      }
     }
 
     this.audio.configure(
@@ -425,6 +444,8 @@ export class GameEngine {
     this.tower.resetCheckpoints();
     this.tower.resetCollectibles();
     this.player.resetRun();
+    this._prevPlayerPos.copy(this.player.position);
+    this._renderPlayerPos.copy(this.player.position);
     this.input.clearTransient();
     this.character.update(
       0.016,
@@ -694,14 +715,7 @@ export class GameEngine {
       );
 
       const rimA = this.menuOrbitTime * 0.35;
-      this.showcaseRimLight.intensity =
-        this.settings.quality === 'ultra-low'
-          ? 0
-          : this.settings.quality === 'low'
-            ? 2.0
-            : this.settings.quality === 'medium'
-              ? 2.8
-              : 3.2;
+      this.showcaseRimLight.intensity = 3.2;
       this.showcaseRimLight.position.set(
         Math.cos(rimA) * 58,
         150 + Math.sin(this.menuOrbitTime * 0.45) * 60,
@@ -805,6 +819,7 @@ export class GameEngine {
       let substeps = 0;
       this.jumpPending ||= frameInput.jumpJustPressed;
       while (this.physicsAccumulator >= PHYSICS_STEP && substeps < 8) {
+        this._prevPlayerPos.copy(this.player.position);
         this.simTime += PHYSICS_STEP;
         this.tower.stepObstacles(this.simTime);
         // A render frame may contain zero physics steps on high refresh displays.
@@ -825,8 +840,16 @@ export class GameEngine {
 
         if ((this.phase as GamePhase) !== 'playing') break;
       }
+      // Smooth sub-step visual interpolation prevents 120Hz/60Hz character & camera micro-judder!
+      const interpAlpha = Math.max(0, Math.min(1, this.physicsAccumulator / PHYSICS_STEP));
+      if (substeps > 0 && this._prevPlayerPos.distanceToSquared(this.player.position) < 9) {
+        this._renderPlayerPos.lerpVectors(this._prevPlayerPos, this.player.position, interpAlpha);
+      } else {
+        this._renderPlayerPos.copy(this.player.position);
+      }
 
       }
+      const visualPos = this.world ? this.world.renderPosition : this._renderPlayerPos;
       // Vertical Floor Visibility Culling (LOD) keeps GPU draw calls low on mobile!
       if (this.lastCulledFloor !== this.player.currentFloor) {
         this.lastCulledFloor = this.player.currentFloor;
@@ -842,7 +865,7 @@ export class GameEngine {
       this.cameraCtrl.update(
         dt,
         this.camera,
-        this.player.position,
+        visualPos,
         this.player.facingYaw,
         frameInput,
         this.cameraCandidates
@@ -886,7 +909,7 @@ export class GameEngine {
 
       this.character.update(
         dt,
-        this.player.position,
+        visualPos,
         this.player.facingYaw,
         horizSpeed,
         this.player.velocity.y,

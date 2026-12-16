@@ -162,10 +162,10 @@ export class AudioManager {
       comp.connect(this.masterGain);
       this.masterGain.connect(ctx.destination);
 
-      // Warm gentle low-pass tone shaper removes harsh/shrill high frequencies across all SFX!
+      // Balanced tone shaper removes harshness while preserving crisp coin & chime sparkle!
       const sfxWarmth = ctx.createBiquadFilter();
       sfxWarmth.type = 'lowpass';
-      sfxWarmth.frequency.value = 5400;
+      sfxWarmth.frequency.value = 8200;
       sfxWarmth.Q.value = 0.5;
 
       this.sfxBus = ctx.createGain();
@@ -461,14 +461,14 @@ export class AudioManager {
   // =========================================================================
   // POOLED BUFFER PLAYBACK + SPATIAL ATTENUATION + RATE LIMITING
   // =========================================================================
-  private canPlay(tag: string, minIntervalMs: number): boolean {
+  private canPlay(tag: string, minIntervalMs: number, priority = false): boolean {
     const maxVoices =
       this.config.audioQuality === 'low'
-        ? 8
+        ? 10
         : this.config.audioQuality === 'medium'
-          ? 14
-          : 22;
-    if (this.activeVoices >= maxVoices) return false;
+          ? 16
+          : 24;
+    if (!priority && this.activeVoices >= maxVoices) return false;
     const now = performance.now();
     const prev = this.lastPlayedAt.get(tag) ?? 0;
     if (now - prev < minIntervalMs) return false;
@@ -485,19 +485,23 @@ export class AudioManager {
       pan?: number;
       echo?: boolean;
       minIntervalMs?: number;
+      priority?: boolean;
     }
   ): boolean {
     if (!this.config.sfxEnabled || this.config.muteAll || this.config.sfxVolume <= 0.001) {
       return true; // Muted intentionally — do not trigger synth fallback
     }
-    const ctx = this.ctx;
-    if (!ctx || !this.sfxBus || ctx.state !== 'running') return true;
+    const ctx = this.ctx ?? this.ensureGraph();
+    if (!ctx || !this.sfxBus) return true;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const buf = this.buffers.get(key);
     if (!buf) {
       void this.loadSfxBuffer(key);
       return false; // Let synth fallback handle immediately!
     }
-    if (!this.canPlay(key, opts?.minIntervalMs ?? 35)) return true;
+    if (!this.canPlay(key, opts?.minIntervalMs ?? 35, opts?.priority ?? false)) return true;
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -672,19 +676,20 @@ export class AudioManager {
     const comboBoost = 1.0 + ((collectedCount - 1) % 6) * 0.045;
     if (
       !this.playBuffer(isMilestone ? 'coinBonus' : 'coin', {
-        volume: isMilestone ? 0.64 : 0.52,
+        volume: isMilestone ? 0.92 : 0.82,
         rate: isMilestone ? 1.0 : comboBoost,
         echo: true,
-        minIntervalMs: 45,
+        minIntervalMs: 30,
+        priority: true,
       })
     ) {
-      this.synthTone(920 * comboBoost, 1380 * comboBoost, 0.22, 'sine', 0.22, true);
+      this.synthTone(987.77 * comboBoost, 1480 * comboBoost, 0.22, 'triangle', 0.28, true);
     }
   }
 
   public playCheckpoint(): void {
-    if (!this.playBuffer('checkpoint', { volume: 0.62, echo: true, minIntervalMs: 200 })) {
-      this.synthTone(523.25, 1046.5, 0.28, 'triangle', 0.22, true);
+    if (!this.playBuffer('checkpoint', { volume: 0.72, echo: true, minIntervalMs: 180, priority: true })) {
+      this.synthTone(523.25, 1046.5, 0.28, 'triangle', 0.24, true);
     }
   }
 

@@ -11,6 +11,8 @@ export type View={frame?:Frame;account?:Account;room?:RoomState;error?:JoinError
 class Visual {
   private goal=new T.Vector3();
   private handPoint=new T.Vector3();
+  private smoothSpeed=0;
+  private smoothVy=0;
   rig:CharacterMesh; label?:T.Sprite; labelName=''; hand?:T.Group; carpet?:T.Group; rope?:T.Line; zapCyan?:T.Line; zapYellow?:T.Line;
   equipped:Item|null=null; swing=0;hit=0;animation=0;local:boolean;
   carpetPitch=0; carpetRoll=0; prevYaw=0;
@@ -33,12 +35,17 @@ class Visual {
         this.labelName=a.name;this.label=plaque(a.name);this.label.position.y=2.5;this.rig.root.add(this.label);
       }
       const pos=this.rig.root.position,goal=this.goal.fromArray(a.p);
-      goal.x+=a.v[0]*age;goal.y+=a.v[1]*age;goal.z+=a.v[2]*age;
-      pos.lerp(goal,pos.distanceTo(goal)>4?1:1-Math.exp(-dt*22));
+      const extrapAge=Math.min(age,0.045);
+      goal.x+=a.v[0]*extrapAge;goal.y+=a.v[1]*extrapAge;goal.z+=a.v[2]*extrapAge;
+      const distSq=pos.distanceToSquared(goal);
+      pos.lerp(goal,distSq>25?1:1-Math.exp(-dt*13));
       const yaw=this.rig.root.rotation.y,delta=a.yaw-yaw;
-      const facing=yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*24));
-      const speed=Math.hypot(a.v[0],a.v[2]);
-      this.rig.update(dt,pos,facing,speed,a.v[1],a.ground,a.ground?pos.y:null,a.climbing,a.v[1],speed>8,false,isFlying,a.shocked??0,a.ragdoll??0);
+      const facing=yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*16));
+      const rawSpeed=Math.hypot(a.v[0],a.v[2]);
+      const animBlend=1-Math.exp(-dt*12);
+      this.smoothSpeed+=(rawSpeed-this.smoothSpeed)*animBlend;
+      this.smoothVy+=(a.v[1]-this.smoothVy)*animBlend;
+      this.rig.update(dt,pos,facing,this.smoothSpeed,this.smoothVy,a.ground,a.ground?pos.y:null,a.climbing,this.smoothVy,this.smoothSpeed>8,false,isFlying,a.shocked??0,a.ragdoll??0);
     }
     if(this.equipped!==a.equipped){this.clear();this.equipped=a.equipped;
       if(a.equipped==='carpet'){this.carpet=toolModel('carpet');this.rig.root.add(this.carpet);}
@@ -146,6 +153,9 @@ export class World {
   private localAnchor:T.Vector3|null=null;
   private localAnchorPull=0;
   private readonly localPickedCoins=new Set<string>();
+  private readonly soundedCoinIds=new Set<string>();
+  private readonly _prevLocalPos=new T.Vector3();
+  public readonly renderPosition=new T.Vector3(0,0.55,2.5);
   public localShocked=0;
   public localRagdoll=0;
   private pendingRagdollVel:T.Vector3|null=null;
@@ -282,7 +292,10 @@ export class World {
       }
       if(m.type==='checkpoint'){this.tower.markCheckpointActivated(m.key,m.floor);this.fx('checkpoint');this.notice('checkpoint');}
       if(m.type==='coin'){
-        if(!m.key||!this.localPickedCoins.has(m.key))this.fx('coin');
+        if(!m.key||!this.soundedCoinIds.has(m.key)){
+          if(m.key)this.soundedCoinIds.add(m.key);
+          this.fx('coin');
+        }
       }
       if(m.type==='note'){
         if(!['jump','land','ladder','bounce'].includes(m.message)){
@@ -394,8 +407,11 @@ export class World {
     if(this.pendingSummitReset){
       this.pendingSummitReset=false;
       p.resetRun();
+      this._prevLocalPos.copy(p.position);
+      this.renderPosition.copy(p.position);
       this.localFlying=false;this.localAnchor=null;
       this.localPickedCoins.clear();
+      this.soundedCoinIds.clear();
       this.tower.resetCheckpoints();
       this.tower.resetCollectibles();
     }
@@ -403,6 +419,8 @@ export class World {
     // Apply server-triggered teleports (Slap Portal / Return Warp / Summit Reset)
     if(this.pendingTeleport){
       p.position.fromArray(this.pendingTeleport.p);
+      this._prevLocalPos.copy(p.position);
+      this.renderPosition.copy(p.position);
       p.velocity.set(0,0,0);
       p.facingYaw=this.pendingTeleport.yaw;
       p.grounded=true;p.groundCollider=null;p.isClimbing=false;p.activeLadder=null;
@@ -463,6 +481,9 @@ export class World {
         // Instant zero-latency visual + audio feedback; server economy credits authoritative wallet!
         if(!this.localPickedCoins.has(c.id)){
           this.localPickedCoins.add(c.id);
+        }
+        if(!this.soundedCoinIds.has(c.id)){
+          this.soundedCoinIds.add(c.id);
           this.fx('coin');
         }
       },
@@ -476,6 +497,7 @@ export class World {
 
     let steps=0;
     while(this.physicsAcc>=physStep&&steps<8){
+      this._prevLocalPos.copy(p.position);
       this.physicsAcc-=physStep;
       steps++;
       this.displayTime+=physStep;
@@ -565,6 +587,13 @@ export class World {
     }
 
     p.isSprinting=Math.hypot(p.velocity.x,p.velocity.z)>8;
+    // Smooth sub-step visual interpolation prevents 120Hz/60Hz character & camera micro-judder!
+    const alpha=Math.max(0,Math.min(1,this.physicsAcc/physStep));
+    if(steps>0&&this._prevLocalPos.distanceToSquared(p.position)<9){
+      this.renderPosition.lerpVectors(this._prevLocalPos,p.position,alpha);
+    }else{
+      this.renderPosition.copy(p.position);
+    }
     // Update visual effects once per render frame (coins, sky realm, bounce rings, shop stall)
     this.tower.updateEffects(dt,this.displayTime);
     this.stall.g.visible=p.currentFloor<2 && p.position.x > -30;
