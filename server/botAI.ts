@@ -21,6 +21,7 @@ export type BotState =
   | 'competing'
   | 'following_route'
   | 'interacting'
+  | 'greeting'
   | 'slapping'
   | 'recovering'
   | 'returning';
@@ -496,6 +497,17 @@ export class BotBrain {
   private useSideStepRoute = false;
   private targetPoi: PointOfInterest | null = null;
   private maxClimbFloor = 10;
+  private clumsiness = 0.08;
+  private hesitationTimer = 0;
+  private mistakeDriftYaw = 0;
+  private mistakeDriftUntil = 0;
+  private oopsPauseUntil = 0;
+  private greetingTargetId: string | null = null;
+  private greetingHopsRemaining = 0;
+  private greetingCooldownUntil = 0;
+  private greetingStageTimer = 0;
+  private wasGroundedPrev = true;
+  private peakAltitudeY = 0.55;
   private rngState: number;
 
   // Steering outputs applied smoothly every physics substep
@@ -529,18 +541,30 @@ export class BotBrain {
     this.moodRerollTimer = 14 + this.rand() * 22;
     this.playHopTimer = 2.0 + this.rand() * 3.5;
 
-    // Smart randomized initial desire to climb the tower vs explore Lobby
+    // Randomized organic human session traits:
+    // - Clumsiness (0.04..0.28): even good climbers occasionally slip/hesitate; casual players miss jumps naturally!
+    // - Session climb ceiling: NOT every bot tries to finish Floor 10 — some stop at Floor 1, 2, 4, or 7!
+    this.clumsiness = Math.max(
+      0.04,
+      Math.min(0.30, (1 - profile.skill) * 0.72 + this.rand() * 0.12)
+    );
     this.wantsToClimb =
       profile.personality === 'competitive'
-        ? true
+        ? this.rand() < 0.92
         : this.rand() < profile.climbDesire;
 
-    // Initial personality mission
+    const pickRandomClimbGoal = (minF: number, maxF: number): number =>
+      minF + Math.floor(this.rand() * (maxF - minF + 1));
+
+    // Initial personality mission (organic, varied — zero robotic cloning!)
     if (profile.personality === 'competitive') {
-      this.state = 'competing';
-      this.navIndex = 1; // Pure parkour racer: head straight toward Starter Launch Deck!
-      this.useSideStepRoute = profile.name === 'LunaLeap' || this.rand() < 0.25;
-      this.maxClimbFloor = 11;
+      this.state = this.wantsToClimb ? 'competing' : 'exploring';
+      this.navIndex = this.wantsToClimb ? 1 : 0;
+      this.useSideStepRoute = profile.name === 'LunaLeap' || this.rand() < 0.28;
+      // Some competitive bots aim for the full Summit (11), others stop around Floor 3..8!
+      this.maxClimbFloor = this.rand() < 0.45 ? 11 : pickRandomClimbGoal(2, 7);
+      this.stateDuration = 2.5 + this.rand() * 3.0;
+      this.targetPoi = this.pickRandom(LOBBY_POIS);
     } else if (profile.personality === 'troll') {
       this.state = profile.startArea === 'arena' ? 'slapping' : this.wantsToClimb ? 'following_route' : 'exploring';
       this.navIndex = this.wantsToClimb ? 1 : 0;
@@ -548,20 +572,20 @@ export class BotBrain {
       this.targetPoi = this.pickRandom(
         profile.startArea === 'arena' ? ARENA_POIS : LOBBY_POIS
       );
-      this.maxClimbFloor = 3;
+      this.maxClimbFloor = pickRandomClimbGoal(1, 3);
     } else if (profile.personality === 'explorer') {
       this.state = this.wantsToClimb ? 'following_route' : 'exploring';
       this.navIndex = this.wantsToClimb ? 1 : 0;
-      this.stateDuration = 5 + this.rand() * 5;
+      this.stateDuration = 4.5 + this.rand() * 5.0;
       this.targetPoi = this.pickRandom(LOBBY_POIS);
       this.useSideStepRoute = this.rand() < 0.5;
-      this.maxClimbFloor = 2 + Math.floor(this.rand() * 4);
+      this.maxClimbFloor = pickRandomClimbGoal(1, 5);
     } else {
       this.state = this.wantsToClimb ? 'following_route' : 'exploring';
       this.navIndex = this.wantsToClimb ? 1 : 0;
       this.stateDuration = 4 + this.rand() * 4;
       this.targetPoi = this.pickRandom(LOBBY_POIS);
-      this.maxClimbFloor = 1 + Math.floor(this.rand() * 2);
+      this.maxClimbFloor = pickRandomClimbGoal(1, 3);
     }
   }
 
@@ -941,7 +965,79 @@ export class BotBrain {
       return;
     }
 
-    // 2. Social / Explorer in Lobby: naturally notice & interact with nearby players (without stalking!)
+    // 2. Spontaneous Friendly Double-Hop Greeting ("ينظر للاعب ويقفز مرتين للترحيب"!)
+    // Triggers organically in Lobby or on shared platforms when noticing a nearby human player (or when a human jumps nearby!)
+    if (
+      this.state !== 'greeting' &&
+      this.state !== 'climbing' &&
+      p.grounded &&
+      simTime >= this.greetingCooldownUntil &&
+      (inLobby || this.state === 'idle' || this.state === 'exploring')
+    ) {
+      const nearbyHuman = this.findNearbyHuman(runner, others, 8.5);
+      if (nearbyHuman) {
+        const humanJustJumped = !nearbyHuman.player.grounded && nearbyHuman.player.velocity.y > 3.0;
+        const greetChance = humanJustJumped
+          ? 0.42
+          : this.profile.personality === 'social'
+            ? 0.16
+            : this.profile.personality === 'explorer'
+              ? 0.11
+              : 0.07;
+        if (this.rand() < greetChance) {
+          this.state = 'greeting';
+          this.stateTimer = 0;
+          this.greetingTargetId = nearbyHuman.id;
+          this.greetingHopsRemaining = 2; // Signature 2-hop welcome gesture!
+          this.greetingStageTimer = 0.22; // Brief beat turning to look at player first
+          this.greetingCooldownUntil = simTime + 16 + this.rand() * 20;
+        }
+      }
+    }
+
+    // Active Double-Hop Greeting execution: stop, face player directly, hop cleanly TWICE, pause, then move on!
+    if (this.state === 'greeting') {
+      const targetPlayer = others.find(
+        (o) => o.id === this.greetingTargetId && !o.paused && o.player.position.distanceTo(p.position) < 13
+      );
+      if (!targetPlayer || this.stateTimer > 4.2) {
+        this.greetingTargetId = null;
+        this.chooseNextLobbyOrClimbAction(runner, simTime);
+        return;
+      }
+      const dx = targetPlayer.player.position.x - p.position.x;
+      const dz = targetPlayer.player.position.z - p.position.z;
+      this.desiredYaw = Math.atan2(dx, dz);
+      this.desiredMoveZ = 0;
+      this.desiredMoveX = 0;
+      this.desiredSprint = false;
+      this.holdJump = false;
+
+      if (this.greetingHopsRemaining > 0) {
+        if (p.grounded) {
+          this.greetingStageTimer -= dt;
+          if (this.greetingStageTimer <= 0) {
+            this.pendingJump = true;
+            this.greetingHopsRemaining--;
+            this.greetingStageTimer = 0.24; // Crisp pause between Hop #1 and Hop #2 after landing
+          }
+        }
+      } else if (p.grounded) {
+        this.greetingStageTimer -= dt;
+        if (this.greetingStageTimer <= -0.35) {
+          // After double-hop greeting: randomly race alongside the player OR continue exploring!
+          this.greetingTargetId = null;
+          if (this.rand() < this.profile.climbDesire * 0.75) {
+            this.startTowerClimb(runner, 1 + Math.floor(this.rand() * 5));
+          } else {
+            this.chooseNextLobbyOrClimbAction(runner, simTime);
+          }
+        }
+      }
+      return;
+    }
+
+    // 3. Social / Explorer in Lobby: naturally notice & interact with nearby players (without stalking!)
     if (
       inLobby &&
       (this.state === 'exploring' || this.state === 'idle') &&
@@ -1098,16 +1194,48 @@ export class BotBrain {
   ): void {
     const p = runner.player;
 
-    // If non-competitive bot reached its scenic exploration floor goal, pause briefly & head back or keep going
-    if (p.currentFloor >= this.maxClimbFloor && this.profile.personality !== 'competitive') {
-      if (this.stateTimer > 10) {
-        // Return cleanly to Lobby start via checkpoint/reset for fresh route
-        p.resetRun();
+    // Track peak altitude to detect authentic natural falls ("oops!" pause & spontaneous mood shift)
+    if (p.position.y > this.peakAltitudeY) this.peakAltitudeY = p.position.y;
+    if (p.grounded && !this.wasGroundedPrev && this.peakAltitudeY - p.position.y > 4.2) {
+      // Bot genuinely fell a noticeable height -> brief human "oops!" pause, maybe even change mind about climbing!
+      this.peakAltitudeY = p.position.y;
+      this.oopsPauseUntil = simTime + 0.55 + this.rand() * 0.75;
+      if (p.position.y < 2.2 && this.profile.personality !== 'competitive' && this.rand() < 0.35) {
         this.state = 'exploring';
         this.stateTimer = 0;
-        this.stateDuration = 4.0 + this.rand() * 3.0;
+        this.stateDuration = 3.5 + this.rand() * 3.5;
         this.targetPoi = this.pickRandom(LOBBY_POIS);
+        this.wasGroundedPrev = p.grounded;
         return;
+      }
+    }
+    this.wasGroundedPrev = p.grounded;
+
+    if (simTime < this.oopsPauseUntil && p.grounded) {
+      this.desiredMoveZ = 0;
+      this.desiredMoveX = 0;
+      this.desiredSprint = false;
+      this.holdJump = false;
+      this.state = 'idle';
+      return;
+    }
+
+    // If bot reached its organic session climb floor goal (which varies randomly!), celebrate & either chill or restart!
+    if (p.currentFloor >= this.maxClimbFloor && this.maxClimbFloor < 11) {
+      if (this.stateTimer > 8 + this.rand() * 6) {
+        // Occasionally decide to push higher anyway, or chill / hop back down naturally!
+        if (this.rand() < 0.42) {
+          this.maxClimbFloor = Math.min(11, this.maxClimbFloor + 1 + Math.floor(this.rand() * 3));
+          this.stateTimer = 0;
+        } else {
+          p.resetRun();
+          this.peakAltitudeY = 0.55;
+          this.state = 'exploring';
+          this.stateTimer = 0;
+          this.stateDuration = 4.0 + this.rand() * 4.0;
+          this.targetPoi = this.pickRandom(LOBBY_POIS);
+          return;
+        }
       }
     }
 
@@ -1260,7 +1388,44 @@ export class BotBrain {
     // Check distance to edge of current platform so bot jumps RIGHT before stepping off into a gap!
     const nearEdge = p.grounded && this.isNearPlatformEdge(p.position, p.groundCollider, targetYaw);
 
-    this.desiredYaw = targetYaw;
+    // Occasional natural human hesitation at tricky high gaps (pauses 0.25-0.65s lining up the jump!)
+    if (this.hesitationTimer > 0 && p.grounded) {
+      this.hesitationTimer = Math.max(0, this.hesitationTimer - 0.11);
+      this.desiredYaw = targetYaw;
+      this.desiredMoveZ = 0;
+      this.desiredMoveX = 0;
+      this.desiredSprint = false;
+      this.holdJump = false;
+      this.state = 'idle';
+      return;
+    }
+    if (
+      p.grounded &&
+      p.position.y > 4.0 &&
+      nearEdge &&
+      tHoriz > 2.2 &&
+      this.rand() < this.clumsiness * 0.28
+    ) {
+      this.hesitationTimer = 0.22 + this.rand() * 0.42;
+      this.desiredYaw = targetYaw;
+      this.desiredMoveZ = 0;
+      this.desiredMoveX = 0;
+      this.desiredSprint = false;
+      this.holdJump = false;
+      this.state = 'idle';
+      return;
+    }
+
+    // Realistic human aim imperfection: clumsy or casual bots occasionally drift slightly off-center on parkour jumps -> genuine slips & falls!
+    if (simTime > this.mistakeDriftUntil && p.position.y > 3.5 && !p.grounded && this.rand() < this.clumsiness * 0.14) {
+      const sign = this.rand() > 0.5 ? 1 : -1;
+      this.mistakeDriftYaw = sign * (0.14 + this.rand() * 0.24);
+      this.mistakeDriftUntil = simTime + 0.55;
+    }
+    const effectiveYaw =
+      simTime < this.mistakeDriftUntil ? normalizeAngle(targetYaw + this.mistakeDriftYaw) : targetYaw;
+
+    this.desiredYaw = effectiveYaw;
     this.desiredMoveX = 0;
 
     if (!p.grounded) {
@@ -1286,12 +1451,15 @@ export class BotBrain {
       hazardAhead;
 
     if (needsGapJump && this.jumpCooldown <= 0) {
-      // Natural tiny human skill variance on jump commitment
-      this.pendingJump = true;
-      this.holdJump = true;
-      this.jumpCooldown = 0.28 + (1 - this.profile.skill) * 0.16;
-      this.state = 'jumping';
-      return;
+      // Natural human timing variance: slight chance a clumsy bot jumps a hair late/early on high floors!
+      const slightSlip = p.position.y > 6.0 && this.rand() < this.clumsiness * 0.16;
+      if (!slightSlip) {
+        this.pendingJump = true;
+        this.holdJump = true;
+        this.jumpCooldown = 0.28 + (1 - this.profile.skill) * 0.18;
+        this.state = 'jumping';
+        return;
+      }
     }
 
     this.state = this.profile.personality === 'competitive' ? 'competing' : 'walking';
@@ -1367,6 +1535,22 @@ export class BotBrain {
       if (!o.paused && arena(o.pos)) return true;
     }
     return false;
+  }
+
+  private findNearbyHuman(runner: Runner, others: Runner[], maxDist: number): Runner | null {
+    const p = runner.player.position;
+    let best: Runner | null = null;
+    let bestD = maxDist;
+    for (const o of others) {
+      if (o === runner || o.isBot || o.paused) continue;
+      if (Math.abs(o.player.position.y - p.y) > 2.4) continue;
+      const d = o.player.position.distanceTo(p);
+      if (d > 1.5 && d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    return best;
   }
 
   private findNearbyLobbyPlayer(runner: Runner, others: Runner[], maxDist: number): Runner | null {

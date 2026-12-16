@@ -181,7 +181,7 @@ export class GameEngine {
       alpha: false,
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = initialSettings.quality !== 'ultra-low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth, container.clientHeight);
@@ -205,11 +205,11 @@ export class GameEngine {
       Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(58, aspect, 0.15, 1600);
 
-    // 4. Calibrated Studio Lighting (balanced contrast with RoomEnvironment IBL)
-    this.fillLight = new THREE.HemisphereLight('#d8eaff', '#232042', 0.66);
+    // 4. Calibrated Studio Lighting (bright bounce light + RoomEnvironment IBL keeps tower interior vibrant!)
+    this.fillLight = new THREE.HemisphereLight('#e2f0ff', '#3d4b7a', 0.78);
     this.scene.add(this.fillLight);
 
-    this.sunLight = new THREE.DirectionalLight('#fff2e0', 1.08);
+    this.sunLight = new THREE.DirectionalLight('#fff4e4', 1.14);
     this.sunLight.position.set(28, 160, 34);
     this.sunLight.castShadow = initialSettings.quality !== 'ultra-low';
     this.sunLight.shadow.camera.near = 2;

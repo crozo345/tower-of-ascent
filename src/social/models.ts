@@ -291,25 +291,49 @@ export function toolModel(item: Item) {
   return g;
 }
 
-export function plaque(text: string, color = '#fff5c6') {
+export function plaque(text: string, accentHex = '#38bdf8') {
   const c = document.createElement('canvas');
-  c.width = 384;
-  c.height = 88;
+  c.width = 448;
+  c.height = 104;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#102c55';
+
+  // Sleek frosted translucent pill with skin-accent rim & crisp legibility
+  const grad = ctx.createLinearGradient(0, 6, 0, 98);
+  grad.addColorStop(0, 'rgba(18, 42, 82, 0.90)');
+  grad.addColorStop(1, 'rgba(10, 24, 52, 0.86)');
+  ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.roundRect(1, 1, 382, 86, 22);
+  ctx.roundRect(6, 8, 436, 88, 36);
   ctx.fill();
-  ctx.fillStyle = color;
+
+  // Subtle top glass sheen
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.beginPath();
+  ctx.roundRect(14, 12, 420, 34, 24);
+  ctx.fill();
+
+  // Glowing skin-accent border
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.roundRect(6, 8, 436, 88, 36);
+  ctx.stroke();
+
+  // Crisp player name with subtle dark drop-shadow
   ctx.textAlign = 'center';
-  ctx.font = 'bold 48px Arial';
-  ctx.fillText(text, 192, 61, 354);
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 44px "Space Grotesk", system-ui, Arial, sans-serif';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillText(text, 226, 56, 390);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText(text, 224, 54, 390);
+
   const map = new T.CanvasTexture(c);
   map.colorSpace = T.SRGBColorSpace;
   const s = new T.Sprite(
     new T.SpriteMaterial({ map, transparent: true, depthWrite: false, toneMapped: false })
   );
-  s.scale.set(2.45, 0.56, 1);
+  s.scale.set(1.98, 0.46, 1);
   return s;
 }
 

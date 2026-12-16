@@ -220,7 +220,8 @@ describe('Intelligent Multi-Personality AI Bots (Task 03)', () => {
     const human = new Runner(db.identify()!.id, 'LivePlayer', 'boy', db, () => {}, false, room.world);
 
     room.addClient(fakeWs, human);
-    expect(room.bots.length).toBe(4); // Initial wave leaves room for organic sudden joins!
+    expect(room.bots.length).toBeGreaterThanOrEqual(3); // Organic initial wave (3..5 bots, zero rigid quota!)
+    expect(room.bots.length).toBeLessThanOrEqual(5);
 
     let totalJoined = 0;
     let totalLeft = 0;
@@ -243,6 +244,42 @@ describe('Intelligent Multi-Personality AI Bots (Task 03)', () => {
     // When all humans leave, bots clear cleanly for 0% idle CPU
     room.removeClient(fakeWs);
     expect(room.bots.length).toBe(0);
+    db.db.close();
+  });
+
+  it('performs spontaneous double-hop welcome greeting facing a nearby human player', () => {
+    const db = new Economy(':memory:');
+    const world = createObstacleWorld();
+    const socialProfile = BOT_ROSTER_POOL.find((p) => p.name === 'NoraVibe')!;
+    const bot = new BotRunner(socialProfile, db, world, 3);
+    bot.brain.state = 'idle';
+    bot.player.position.set(0, 0.55, 4.0);
+    bot.player.grounded = true;
+
+    const human = new Runner(db.identify()!.id, 'WelcomedHuman', 'boy', db, () => {}, false, world);
+    human.player.position.set(0, 0.55, 0.0); // 4m in front of NoraVibe
+    human.player.grounded = false;
+    human.player.velocity.y = 6.0; // Human jumps to wave!
+
+    let sawGreetingState = false;
+    let greetingJumpCount = 0;
+    let prevGrounded = true;
+
+    for (let i = 0; i < 120 * 6; i++) {
+      const t = i * STEP;
+      world.advance(t);
+      bot.stepAI(t, [bot, human]);
+      if (bot.brain.state === 'greeting') {
+        sawGreetingState = true;
+        if (prevGrounded && !bot.player.grounded && bot.player.velocity.y > 4) {
+          greetingJumpCount++;
+        }
+      }
+      prevGrounded = bot.player.grounded;
+    }
+
+    expect(sawGreetingState).toBe(true);
+    expect(greetingJumpCount).toBe(2); // Signature double-hop welcome greeting!
     db.db.close();
   });
 });

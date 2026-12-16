@@ -17,6 +17,8 @@ class Visual {
   private skinId='';
   private showHalo=true;
   private lodToggle=false;
+  private wasGrounded=true;
+  private prevVy=0;
   rig:CharacterMesh; label?:T.Sprite; labelName=''; hand?:T.Group; carpet?:T.Group; rope?:T.Line; zapCyan?:T.Line; zapYellow?:T.Line;
   equipped:Item|null=null; swing=0;hit=0;animation=0;local:boolean;
   carpetPitch=0; carpetRoll=0; prevYaw=0;
@@ -28,12 +30,13 @@ class Visual {
       const resolvedSkin=CHARACTER_SKINS.find(s=>s.id===a.skinId)??CHARACTER_SKINS[0];
       this.skinId=resolvedSkin.id;
       this.showHalo=a.showHalo!==false;
+      this.wasGrounded=a.ground;
       this.rig=new CharacterMesh(scene,a.skin,resolvedSkin);
       this.rig.applySkin(resolvedSkin,this.showHalo);
       this.rig.root.position.fromArray(a.p);
       this.labelName=a.name;
-      this.label=plaque(a.name);
-      this.label.position.y=2.5;
+      this.label=plaque(a.name,resolvedSkin.accent);
+      this.label.position.y=2.42;
       this.rig.root.add(this.label);
     }
   }
@@ -47,18 +50,30 @@ class Visual {
   draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,viewerPos:T.Vector3,localFlyingOverride?:boolean){
     const isFlying=this.local&&localFlyingOverride!==undefined?localFlyingOverride:a.flying;
     if(!this.local){
-      if(this.labelName!==a.name){
-        if(this.label)release(this.label);
-        this.labelName=a.name;this.label=plaque(a.name);this.label.position.y=2.5;this.rig.root.add(this.label);
-      }
       const nextSkinId=a.skinId??'classic';
       const nextHalo=a.showHalo!==false;
-      if(this.skinId!==nextSkinId||this.showHalo!==nextHalo){
-        const resolvedSkin=CHARACTER_SKINS.find(s=>s.id===nextSkinId)??CHARACTER_SKINS[0];
+      const skinChanged=this.skinId!==nextSkinId||this.showHalo!==nextHalo;
+      const resolvedSkin=CHARACTER_SKINS.find(s=>s.id===nextSkinId)??CHARACTER_SKINS[0];
+      if(skinChanged){
         this.skinId=resolvedSkin.id;
         this.showHalo=nextHalo;
         this.rig.applySkin(resolvedSkin,this.showHalo);
       }
+      if(this.labelName!==a.name||skinChanged){
+        if(this.label)release(this.label);
+        this.labelName=a.name;
+        this.label=plaque(a.name,resolvedSkin.accent);
+        this.label.position.y=2.42;
+        this.rig.root.add(this.label);
+      }
+      // Expressive jump stretch & landing squash on remote players/bots (makes welcome double-hops pop!)
+      if(this.wasGrounded&&!a.ground&&a.v[1]>4.5){
+        this.rig.triggerJumpStretch();
+      }else if(!this.wasGrounded&&a.ground&&this.prevVy<-4.5){
+        this.rig.triggerLandingSquash(Math.abs(this.prevVy));
+      }
+      this.wasGrounded=a.ground;
+      this.prevVy=a.v[1];
       const pos=this.rig.root.position,goal=this.goal.fromArray(a.p);
       const extrapAge=Math.min(age,0.045);
       goal.x+=a.v[0]*extrapAge;goal.y+=a.v[1]*extrapAge;goal.z+=a.v[2]*extrapAge;
