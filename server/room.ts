@@ -6,7 +6,9 @@ import {PlayerController,type PlayerEvents} from '../src/game/PlayerController';
 import type {Collider,InputState} from '../src/types/game';
 import {
   items,
-  shopItems,
+  buyableItems,
+  isSlapItem,
+  SLAP_SPECS,
   nearStall,
   arena,
   atGate,
@@ -17,8 +19,9 @@ import {
   WS_CLOSE_CODES,
   courtX,
   courtHalf,
+  type BuyableItem,
   type Item,
-  type ShopItem,
+  type SlapItem,
   type Avatar,
   type XYZ,
 } from '../src/social/protocol';
@@ -39,7 +42,13 @@ export const nearStallSafe = nearStall;
 export function createObstacleWorld(): ObstacleWorld {
   const shapes:Collider[]=specs.map(s=>{
     const position=new V(...s.position),quaternion=new Quaternion().setFromEuler(new Euler(...(s.rotation??[0,0,0] as const),'YXZ'));
-    return {...s,kind:s.kind??'solid',position,quaternion,prevPosition:position.clone(),prevQuaternion:quaternion.clone(),
+    const kind=s.kind??'solid';
+    const zoneEffect=s.zoneEffect??(
+      kind==='solid'&&!s.id.includes('deck')&&!s.id.includes('base')&&!s.id.includes('pillar')
+        ? (s.floorIndex===4||s.floorIndex===5?'electric':s.floorIndex===7||s.floorIndex===9?'fire':s.floorIndex===6||s.floorIndex===8?'energy':undefined)
+        : undefined
+    );
+    return {...s,kind,zoneEffect,position,quaternion,prevPosition:position.clone(),prevQuaternion:quaternion.clone(),
       spawnPoint:s.spawnPoint?new V(...s.spawnPoint):undefined,active:true,isMoving:!!s.motion&&s.motion.type!=='blink',
       halfHeight:s.height?s.height/2:undefined,halfExtents:s.size?new V(...s.size).multiplyScalar(.5):undefined,
       ladderTopY:s.kind==='ladder'?position.y+s.size![1]/2:undefined};
@@ -109,10 +118,13 @@ const empty=():InputState=>({moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:f
 const clamp=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?Math.max(-1,Math.min(1,n)):0;
 export class Runner {
   player=new PlayerController(); map:ObstacleWorld; input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
-  equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=0; swing=0; hit=0; pull=0;
+  equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=2.5; swing=0; hit=0; pull=0;
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; isBot=false;
   skinId='classic'; showHalo=true;
   ragdoll=0; slapActive=0;
+  slapFx:{item:SlapItem;pos:XYZ;seq:number}|null=null;
+  private slapFxTimer=0;
+  private slapFxSeq=0;
   portalCooldown=0; shiftLock=false;
   clientAuth=false;
   private lastAdRewardAt=0;
@@ -152,7 +164,7 @@ export class Runner {
   stop(){this.flying=false;this.anchor=null;}
   restart(){this.stop();this.player.resetRun();this.sync();}
   get pos(){return this.player.position.toArray() as [number,number,number]}
-  get safe(){return this.paused||this.shield>0||!arena(this.pos)}
+  get safe(){return this.paused||this.shield>0}
   protected travel(enter:boolean){
     this.stop();this.input=empty();this.shield=enter?2:0;this.portalCooldown=1.8;
     const p=this.player;
@@ -164,12 +176,12 @@ export class Runner {
   }
   protected triggerSlapSwing(others:Runner[]){
     if(this.paused||this.shocked>0||this.ragdoll>0||this.cooldown>0)return;
-    if(this.equipped!=='slap')return;
+    if(!isSlapItem(this.equipped))return;
     this.lastUse=performance.now();
     this.swing++;
     this.cooldown=0.65;
     this.note('slapSwing');
-    if(!arena(this.pos)||this.safe)return;
+    if(this.safe)return;
     this.slapActive=0.42;
     this.checkSlapContact(others);
   }
@@ -273,17 +285,18 @@ export class Runner {
     const item=m.item as Item;
     if(!items.includes(item))return;
     if(m.type==='buy'){
-      if(!shopItems.includes(item as ShopItem))return this.note('declined');
-      if(nearStall(this.pos)!==item)return this.note('closer');
-      if(!this.economy.buy(this.id,item as ShopItem))return this.note('declined');
+      if(!buyableItems.includes(item as BuyableItem))return this.note('declined');
+      const requiredStall = isSlapItem(item) ? 'slap' : item;
+      if(nearStall(this.pos)!==requiredStall)return this.note('closer');
+      if(!this.economy.buy(this.id,item as BuyableItem))return this.note('declined');
       this.sync();this.note('bought');this.stop();this.equipped=item;return;
     }
     if(m.type==='equip'&&this.economy.account(this.id).owned.includes(item)){
       this.stop();this.equipped=this.equipped===item?null:item;return;
     }
     if(m.type!=='use'||item!==this.equipped||performance.now()-this.lastUse<130)return;
-    // Electric Taser works EVERYWHERE in the entire map (Lobby, Tower, Sky Parkour, AND Glass Slap Room)!
-    if(arena(this.pos)&&item!=='slap'&&item!=='taser')return this.note('slapOnly');
+    // Inside Glass Slap Room, only Slap variants & Electric Taser are permitted; across the Tower ALL tools work!
+    if(arena(this.pos)&&!isSlapItem(item)&&item!=='taser')return this.note('slapOnly');
     this.lastUse=performance.now();
     if(this.flying||this.anchor){this.stop();return;}
     if(this.cooldown>0)return this.note('wait');
@@ -361,27 +374,26 @@ export class Runner {
         this.cooldown=0.85;
         this.note('taserAim');
       }
-    }else{
-      // Full-body Slap Glove Swing with live 0.42s physical touch/contact hitbox!
+    }else if(isSlapItem(item)){
+      // Tower-wide Slap Glove Swing with live 0.42s physical touch/contact hitbox!
       this.swing++;
       this.cooldown=0.65;
       this.note('slapSwing');
-      if(!arena(this.pos)||this.safe)return;
+      if(this.safe)return;
       this.slapActive=0.42;
       this.checkSlapContact(others);
     }
   }
   /**
-   * True Slap-Glove Contact Detection:
-   * Player must physically reach & touch the other player with the Slap Tool during the swing arc!
-   * On contact, launches the victim and triggers a 2.0-second physical Ragdoll tumble.
+   * True Slap-Glove Contact Detection (Tower-Wide: Lobby, Parkour Floors 1..10, Victory Hall & Slap Zone!):
+   * Applies distinct knockback, lift, ragdoll, shock & synced VFX/SFX per Slap Tool variant.
    */
   private checkSlapContact(others:Runner[]){
-    if(this.slapActive<=0||this.safe||!arena(this.pos))return;
+    if(this.slapActive<=0||this.safe||!isSlapItem(this.equipped))return;
+    const spec=SLAP_SPECS[this.equipped];
     const p=this.player.position;
     const fwdX=Math.sin(this.player.facingYaw);
     const fwdZ=Math.cos(this.player.facingYaw);
-    // World position of the extended Slap Glove in front of the player
     const gloveX=p.x+fwdX*1.05;
     const gloveZ=p.z+fwdZ*1.05;
 
@@ -390,14 +402,13 @@ export class Runner {
     for(const o of others){
       if(o===this||o.safe||o.ragdoll>0)continue;
       const op=o.player.position;
-      if(Math.abs(op.y-p.y)>1.85)continue;
+      if(Math.abs(op.y-p.y)>1.95)continue;
       const dxBody=op.x-p.x;
       const dzBody=op.z-p.z;
       const bodyDist=Math.hypot(dxBody,dzBody);
       const gloveDist=Math.hypot(op.x-gloveX,op.z-gloveZ);
-      // Must actually touch with the extended slap glove (<= 1.28m) OR close body contact (<= 1.38m)
       const inFront=bodyDist<0.01?1:(dxBody*fwdX+dzBody*fwdZ)/bodyDist;
-      const touched=(gloveDist<=1.28&&inFront>=-0.05)||bodyDist<=1.38;
+      const touched=(gloveDist<=spec.reach-0.10&&inFront>=-0.08)||bodyDist<=spec.reach;
       if(touched&&gloveDist<bestDist){
         bestDist=gloveDist;
         best=o;
@@ -406,20 +417,40 @@ export class Runner {
     if(!best)return;
 
     this.slapActive=0;
-    this.cooldown=4;
-    best.ragdoll=2.0; // 2.0-second physical ragdoll!
-    best.shield=best.isBot?2.5:7;
+    this.cooldown=spec.cooldownSec;
+    best.ragdoll=spec.ragdollSec;
+    if(spec.shockSec>0){
+      best.shocked=Math.max(best.shocked,spec.shockSec);
+      this.zapTarget=[best.player.position.x,best.player.position.y+1.15,best.player.position.z];
+      this.zapTimer=0.48;
+    }
+    best.shield=best.isBot?2.8:6.5;
     best.hit++;
     best.stop();
     const push=best.player.position.clone().sub(p);
     push.y=0;
     if(push.lengthSq()<0.01)push.set(fwdX,0,fwdZ);
-    best.player.velocity.copy(push.normalize().multiplyScalar(13.5));
-    best.player.velocity.y=7.6;
+    best.player.velocity.copy(push.normalize().multiplyScalar(spec.knockback));
+    best.player.velocity.y=spec.upwardLift;
     best.player.grounded=false;
-    this.note('slap');
-    best.send({type:'effect',kind:'ragdoll',duration:2.0,v:best.player.velocity.toArray()});
-    best.note('hit');
+    best.player.groundCollider=null;
+
+    this.slapFx={
+      item:spec.id,
+      pos:[best.player.position.x,best.player.position.y+1.0,best.player.position.z],
+      seq:++this.slapFxSeq,
+    };
+    this.slapFxTimer=0.55;
+    this.note(`slap:${spec.id}`);
+    best.send({
+      type:'effect',
+      kind:'ragdoll',
+      duration:spec.ragdollSec,
+      shockDuration:spec.shockSec,
+      slapItem:spec.id,
+      v:best.player.velocity.toArray(),
+    });
+    best.note(`hit:${spec.id}`);
   }
   tick(t:number,others:Runner[]=[]){
     this.map.advance(t);const p=this.player;
@@ -428,9 +459,10 @@ export class Runner {
     this.ragdoll=Math.max(0,this.ragdoll-step);
     if(this.slapActive>0){
       this.slapActive=Math.max(0,this.slapActive-step);
-      if(this.slapActive>0&&this.equipped==='slap')this.checkSlapContact(others);
+      if(this.slapActive>0&&isSlapItem(this.equipped))this.checkSlapContact(others);
     }
     if(this.zapTimer>0){this.zapTimer=Math.max(0,this.zapTimer-step);if(this.zapTimer===0)this.zapTarget=null;}
+    if(this.slapFxTimer>0){this.slapFxTimer=Math.max(0,this.slapFxTimer-step);if(this.slapFxTimer===0)this.slapFx=null;}
     this.portalCooldown=Math.max(0,this.portalCooldown-step);
     if(performance.now()-this.last>4000&&!this.paused){this.input=empty();this.paused=true;this.stop();}
     // =========================================================================
@@ -538,9 +570,14 @@ export class Runner {
       return;
     }
     if(this.shocked>0||this.ragdoll>0){
-      // Electrocuted freeze or Ragdoll tumble: disable walk input cleanly!
+      // Electrocuted freeze or Tower-wide physical Ragdoll knockback tumble!
       this.stop();
-      if(this.shocked>0){p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;}
+      if(this.ragdoll>0){
+        const damp=Math.exp(-(p.grounded?3.2:0.35)*step);
+        p.velocity.x*=damp;p.velocity.z*=damp;
+      }else if(this.shocked>0){
+        p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;
+      }
       p.step(step,empty(),this.yaw,this.map.shapes,'checkpoint',this.events);
       this.input.jumpJustPressed=false;
       return;
@@ -584,7 +621,8 @@ export class Runner {
     equipped:this.equipped,anchor:this.anchor?.toArray()??null,flying:this.flying,swing:this.swing,hit:this.hit,safe:this.safe,
     shocked:this.shocked>0?Number(this.shocked.toFixed(2)):0,
     ragdoll:this.ragdoll>0?Number(this.ragdoll.toFixed(2)):0,
-    zapTarget:this.zapTarget};}
+    zapTarget:this.zapTarget,
+    slapFx:this.slapFx};}
 }
 
 export class BotRunner extends Runner {
@@ -594,21 +632,22 @@ export class BotRunner extends Runner {
     profile:BotRosterProfile,
     economy:Economy,
     sharedWorld:ObstacleWorld,
-    seedOffset=0
+    seedOffset=0,
+    opts?:{focusFullCourse?:boolean}
   ){
     super(profile.id,profile.name,profile.skin,economy,()=>{},true,sharedWorld);
     this.isBot=true;
     this.profile=profile;
     this.skinId=profile.skinId;
     this.showHalo=profile.showHalo;
-    this.brain=new BotBrain(profile,this.map.shapes,seedOffset);
+    this.brain=new BotBrain(profile,this.map.shapes,seedOffset,opts);
     this.player.position.set(...profile.startPos);
     this.player.velocity.set(0,0,0);
     this.player.grounded=true;
     this.player.facingYaw=profile.startArea==='arena'?Math.PI/2:Math.PI;
     this.yaw=this.player.facingYaw;
     if(profile.startArea==='arena'&&profile.personality==='troll'){
-      this.equipped='slap';
+      this.equipped=profile.preferredSlap??'slap';
     }
     // Fair multiplayer isolation: bots NEVER mutate persistent SQLite Economy or fabricate leaderboards!
     this.events={
@@ -620,7 +659,7 @@ export class BotRunner extends Runner {
       onCheckpoint:()=>{},
       onFallRespawn:()=>{this.stop();},
       onCollectCoin:c=>{c.collected=false;c.active=true;},
-      onVictory:()=>{this.stop();this.player.resetRun();this.brain.navIndex=1;},
+      onVictory:()=>{this.brain.recordVictory();this.stop();this.player.resetRun();},
     };
   }
   stepAI(t:number,others:Runner[]=[]){

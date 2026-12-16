@@ -36,7 +36,9 @@ it('server tools: fixed anchor, release, timed flight, protected spawn, arena hi
   }
   expect(a.flying).toBe(true);
   use();expect(a.flying).toBe(false);
-  a.cooldown=0;a.restart();a.message({type:'equip',item:'slap'},[]);use();expect(a.swing).toBe(1);expect(b.hit).toBe(0);
+  a.cooldown=0;a.restart();a.message({type:'equip',item:'slap'},[]);
+  // Spawn shield protects fresh players in Lobby until shield expires!
+  a.shield=2.0;b.shield=2.0;use();expect(a.swing).toBe(1);expect(b.hit).toBe(0);
   a.cooldown=0;a.message({type:'enter'},[]);expect(a.pos[0]).toBe(0);
   for(const r of [a,b]){r.player.position.set(-12,0,0);r.message({type:'enter'},[]);expect(r.pos[0]).toBe(-50);}
   use();expect(b.hit).toBe(0);

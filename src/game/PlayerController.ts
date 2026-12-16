@@ -33,6 +33,7 @@ export interface PlayerEvents {
   onFallRespawn: (pos: THREE.Vector3, reason: 'fall' | 'hazard' | 'manual') => void;
   onCheckpoint: (checkpointId: number, floorIndex: number, pos: THREE.Vector3) => void;
   onVictory: (pos: THREE.Vector3) => void;
+  onZoneEffect?: (zone: 'electric' | 'fire' | 'energy', pos: THREE.Vector3) => void;
 }
 
 const _wishDir = new THREE.Vector3();
@@ -78,6 +79,10 @@ export class PlayerController {
   private ladderCooldown = 0;
   private bounceCooldown = 0;
   private ladderSoundAccum = 0;
+  private fireStandTimer = 0;
+  private electricSurgeTimer = 0;
+  private zoneCueCooldown = 0;
+  private lastZoneColliderId = '';
   private readonly platformVel = new THREE.Vector3();
 
   private readonly startSpawn = new THREE.Vector3(0, 0.55, 6.5);
@@ -114,6 +119,10 @@ export class PlayerController {
     this.respawnInvulnTimer = 0.25;
     this.ladderCooldown = 0;
     this.bounceCooldown = 0;
+    this.fireStandTimer = 0;
+    this.electricSurgeTimer = 0;
+    this.zoneCueCooldown = 0;
+    this.lastZoneColliderId = '';
     this.devFlyMode = false;
     this.usedDevFly = false;
   }
@@ -355,6 +364,36 @@ export class PlayerController {
       // =======================================================================
       this.climbSpeed = 0;
 
+      if (this.zoneCueCooldown > 0) this.zoneCueCooldown = Math.max(0, this.zoneCueCooldown - dt);
+      if (this.electricSurgeTimer > 0) this.electricSurgeTimer = Math.max(0, this.electricSurgeTimer - dt);
+
+      // Special Parkour Zone Effects (Electric surge speed, Fire burning heat-hop, Energy kinetic boost!)
+      const activeZone = this.grounded ? this.groundCollider?.zoneEffect : undefined;
+      if (activeZone === 'electric') {
+        this.electricSurgeTimer = 0.72;
+        if (this.groundCollider && this.groundCollider.id !== this.lastZoneColliderId) {
+          this.lastZoneColliderId = this.groundCollider.id;
+          if (this.zoneCueCooldown <= 0) {
+            this.zoneCueCooldown = 0.9;
+            events.onZoneEffect?.('electric', this.position.clone());
+          }
+        }
+      } else if (activeZone === 'fire') {
+        // Burning Fire Zone platform: standing continuously > 1.65s triggers a fiery heat-hop!
+        this.fireStandTimer += dt;
+        if (this.fireStandTimer >= 1.65) {
+          this.fireStandTimer = 0;
+          this.velocity.y = 11.4;
+          this.grounded = false;
+          this.groundCollider = null;
+          this.coyoteTimer = 0;
+          events.onZoneEffect?.('fire', this.position.clone());
+        }
+      } else {
+        this.fireStandTimer = Math.max(0, this.fireStandTimer - dt * 2.5);
+        if (!activeZone) this.lastZoneColliderId = '';
+      }
+
       if (this.grounded) {
         this.coyoteTimer = COYOTE_TIME;
       } else if (this.coyoteTimer > 0) {
@@ -366,8 +405,9 @@ export class PlayerController {
         _wishDir.divideScalar(wishMag);
         const clampedMag = Math.min(1, wishMag);
         this.isSprinting = input.sprint && clampedMag > 0.2;
+        const zoneSpeedMult = this.electricSurgeTimer > 0 ? 1.14 : 1.0;
         const targetSpeed =
-          (this.isSprinting ? SPRINT_SPEED : WALK_SPEED) * clampedMag;
+          (this.isSprinting ? SPRINT_SPEED : WALK_SPEED) * zoneSpeedMult * clampedMag;
 
         const accel = this.grounded ? GROUND_ACCEL : AIR_ACCEL;
         const targetVx = _wishDir.x * targetSpeed;
@@ -404,9 +444,10 @@ export class PlayerController {
         }
       }
 
-      // Execute jump (strictly no double-jump or mid-air jump)
+      // Execute jump (strictly no double-jump or mid-air jump; Energy Zone grants +16% kinetic jump boost!)
       if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && !this.jumpLockActive) {
-        this.velocity.y = JUMP_VELOCITY;
+        const isEnergyPad = this.groundCollider?.zoneEffect === 'energy';
+        this.velocity.y = isEnergyPad ? JUMP_VELOCITY * 1.16 : JUMP_VELOCITY;
         // Inherit smooth fraction of moving platform momentum when jumping off
         this.velocity.x += this.platformVel.x * 0.45;
         this.velocity.z += this.platformVel.z * 0.45;
@@ -417,6 +458,9 @@ export class PlayerController {
         this.jumpLockActive = true;
         jumpedThisStep = true;
         events.onJump(this.position.clone());
+        if (isEnergyPad) {
+          events.onZoneEffect?.('energy', this.position.clone());
+        }
       }
 
       // Gravity

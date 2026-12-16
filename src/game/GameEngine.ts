@@ -79,9 +79,39 @@ export class GameEngine {
       else if(s==='taserAim')this.audio.playSlapSwing();
       else if(s==='nameChanged')this.audio.playCue('confirm');
       else if(s==='slapSwing')this.audio.playSlapSwing();
-      else if(s==='hit'||s==='slap'){
-        this.audio.playSlap('classic');
-        this.particles.emitBurst(this.player.position,'#ff6e4a',18,5.8,3.8,0.52,1.15,10.0);
+      else if(s.startsWith('slapFx:')){
+        const [,slapType,coords]=s.split(':');
+        const [fx,fy,fz]=(coords??'').split(',').map(Number);
+        const burstPos=Number.isFinite(fx)?this._scratchMenuBurst.set(fx,fy,fz):this.player.position;
+        if(slapType==='slap_electric'){
+          this.audio.playSlap('thunder');
+          this.particles.emitBurst(burstPos,'#38bdf8',20,5.5,4.2,0.55,1.1,6.0);
+          this.particles.emitBurst(burstPos,'#fef08a',12,4.8,3.8,0.45,0.9,5.0);
+        }else if(slapType==='slap_fire'){
+          this.audio.playSlap('fire');
+          this.particles.emitBurst(burstPos,'#f97316',22,6.2,5.6,0.62,1.2,7.0);
+          this.particles.emitBurst(burstPos,'#fde047',12,4.5,4.8,0.5,0.95,5.0);
+        }else if(slapType==='slap_heavy'){
+          this.audio.playSlap('classic');
+          this.audio.playLand(18);
+          this.particles.emitBurst(burstPos,'#f59e0b',26,7.4,4.2,0.65,1.35,12.0);
+        }else if(slapType==='slap_rainbow'){
+          this.audio.playSlap('rainbow');
+          for(const col of ['#f43f5e','#facc15','#34d399','#38bdf8','#e879f9']){
+            this.particles.emitBurst(burstPos,col,6,6.0,5.2,0.68,1.15,7.0);
+          }
+        }else{
+          this.audio.playSlap('classic');
+          this.particles.emitBurst(burstPos,'#ff6e4a',18,5.8,3.8,0.52,1.15,10.0);
+        }
+      }
+      else if(s==='hit'||s==='slap'||s.startsWith('hit:')||s.startsWith('slap:')){
+        const sub=s.includes(':')?s.split(':')[1]:'slap';
+        if(sub==='slap_electric')this.audio.playSlap('thunder');
+        else if(sub==='slap_fire')this.audio.playSlap('fire');
+        else if(sub==='slap_rainbow')this.audio.playSlap('rainbow');
+        else this.audio.playSlap('classic');
+        this.particles.emitBurst(this.player.position,sub==='slap_fire'?'#f97316':sub==='slap_electric'?'#38bdf8':sub==='slap_rainbow'?'#e879f9':'#ff6e4a',18,5.8,3.8,0.52,1.15,10.0);
       }
       else if(s==='taserZap'||s==='shocked'){
         this.audio.playSlap('thunder');
@@ -588,6 +618,20 @@ export class GameEngine {
       this.audio.playBounce();
       this.character.triggerJumpStretch();
       this.particles.emitBurst(pos, '#34d399', 18, 5.2, 5.5, 0.55, 1.1, 8.0);
+    },
+    onZoneEffect: (zone, pos) => {
+      if (zone === 'electric') {
+        this.audio.playSlap('thunder');
+        this.particles.emitBurst(pos, '#38bdf8', 14, 4.6, 3.2, 0.45, 0.95, 5.0);
+      } else if (zone === 'fire') {
+        this.audio.playSlap('fire');
+        this.character.triggerJumpStretch();
+        this.particles.emitBurst(pos, '#f97316', 18, 5.0, 5.4, 0.58, 1.15, 6.0);
+      } else if (zone === 'energy') {
+        this.audio.playBounce();
+        this.character.triggerJumpStretch();
+        this.particles.emitBurst(pos, '#c084fc', 16, 4.8, 4.6, 0.55, 1.05, 5.0);
+      }
     },
     onLadderStep: (pos) => {
       this.audio.playLadderStep();

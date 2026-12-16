@@ -1,8 +1,130 @@
+export const slapItems = [
+  'slap',
+  'slap_electric',
+  'slap_fire',
+  'slap_heavy',
+  'slap_rainbow',
+] as const;
+export type SlapItem = typeof slapItems[number];
 export const shopItems = ['hook', 'slap', 'carpet'] as const;
-export const items = ['hook', 'slap', 'carpet', 'taser'] as const;
+export const buyableItems = [
+  'hook',
+  'slap',
+  'slap_electric',
+  'slap_fire',
+  'slap_heavy',
+  'slap_rainbow',
+  'carpet',
+] as const;
+export const items = [
+  'hook',
+  'slap',
+  'slap_electric',
+  'slap_fire',
+  'slap_heavy',
+  'slap_rainbow',
+  'carpet',
+  'taser',
+] as const;
 export type ShopItem = typeof shopItems[number];
+export type BuyableItem = typeof buyableItems[number];
 export type Item = typeof items[number];
-export const prices: Record<ShopItem, number> = { hook: 50, slap: 75, carpet: 200 };
+
+export function isSlapItem(item: Item | null | undefined): item is SlapItem {
+  return Boolean(item && (slapItems as readonly string[]).includes(item));
+}
+
+export interface SlapToolSpec {
+  id: SlapItem;
+  style: 'classic' | 'thunder' | 'fire' | 'ice' | 'rainbow';
+  price: number;
+  knockback: number;
+  upwardLift: number;
+  ragdollSec: number;
+  shockSec: number;
+  cooldownSec: number;
+  reach: number;
+  colorHex: string;
+  secondaryHex: string;
+}
+
+export const SLAP_SPECS: Record<SlapItem, SlapToolSpec> = {
+  slap: {
+    id: 'slap',
+    style: 'classic',
+    price: 75,
+    knockback: 13.5,
+    upwardLift: 7.6,
+    ragdollSec: 2.0,
+    shockSec: 0,
+    cooldownSec: 4.0,
+    reach: 1.38,
+    colorHex: '#ff6e4a',
+    secondaryHex: '#ffbd3a',
+  },
+  slap_electric: {
+    id: 'slap_electric',
+    style: 'thunder',
+    price: 110,
+    knockback: 11.2,
+    upwardLift: 6.4,
+    ragdollSec: 1.4,
+    shockSec: 1.5,
+    cooldownSec: 5.0,
+    reach: 1.48,
+    colorHex: '#38bdf8',
+    secondaryHex: '#fef08a',
+  },
+  slap_fire: {
+    id: 'slap_fire',
+    style: 'fire',
+    price: 125,
+    knockback: 14.8,
+    upwardLift: 9.6,
+    ragdollSec: 2.2,
+    shockSec: 0,
+    cooldownSec: 4.6,
+    reach: 1.42,
+    colorHex: '#fb923c',
+    secondaryHex: '#ef4444',
+  },
+  slap_heavy: {
+    id: 'slap_heavy',
+    style: 'classic',
+    price: 140,
+    knockback: 19.2,
+    upwardLift: 8.2,
+    ragdollSec: 2.6,
+    shockSec: 0,
+    cooldownSec: 5.8,
+    reach: 1.52,
+    colorHex: '#f59e0b',
+    secondaryHex: '#475569',
+  },
+  slap_rainbow: {
+    id: 'slap_rainbow',
+    style: 'rainbow',
+    price: 160,
+    knockback: 15.0,
+    upwardLift: 10.6,
+    ragdollSec: 2.2,
+    shockSec: 0,
+    cooldownSec: 4.5,
+    reach: 1.46,
+    colorHex: '#e879f9',
+    secondaryHex: '#34d399',
+  },
+};
+
+export const prices: Record<BuyableItem, number> = {
+  hook: 50,
+  slap: 75,
+  slap_electric: 110,
+  slap_fire: 125,
+  slap_heavy: 140,
+  slap_rainbow: 160,
+  carpet: 200,
+};
 export const stallZ: Record<ShopItem, number> = { hook: -3, slap: 0, carpet: 3 };
 export type XYZ = [number, number, number];
 
@@ -116,9 +238,10 @@ export interface Avatar {
   swing: number;
   hit: number;
   safe: boolean;
-  shocked?: number; // Remaining seconds frozen by Electric Taser (0..2.5)
-  ragdoll?: number; // Remaining seconds ragdolled by Slap Tool contact (0..2.0)
+  shocked?: number; // Remaining seconds frozen by Electric Taser / Electric Slap (0..2.5)
+  ragdoll?: number; // Remaining seconds ragdolled by Slap Tool contact (0..2.6)
   zapTarget?: XYZ | null; // Live crackling taser lightning bolt endpoint
+  slapFx?: { item: SlapItem; pos: XYZ; seq: number } | null; // Live synced slap impact burst for all observers!
 }
 
 export interface Account {

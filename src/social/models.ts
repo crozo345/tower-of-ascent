@@ -106,42 +106,134 @@ export function toolModel(item: Item) {
       barb.rotation.z = 2.65;
       g.add(prong);
     }
-  } else if (item === 'slap') {
-    // 1. Ergonomic Navy Ribbed Handle & Pommel
+  } else if (
+    item === 'slap' ||
+    item === 'slap_electric' ||
+    item === 'slap_fire' ||
+    item === 'slap_heavy' ||
+    item === 'slap_rainbow'
+  ) {
+    // 5 Visually Distinct Sculpted 3D Slap Gloves!
+    const isElectric = item === 'slap_electric';
+    const isFire = item === 'slap_fire';
+    const isHeavy = item === 'slap_heavy';
+    const isRainbow = item === 'slap_rainbow';
+
+    const palmColor = isElectric
+      ? 0x0ea5e9
+      : isFire
+        ? 0xea580c
+        : isHeavy
+          ? 0x1e293b
+          : isRainbow
+            ? 0xd946ef
+            : coral;
+    const fingerColors = isRainbow
+      ? [0xf43f5e, 0xfacc15, 0x34d399, 0x38bdf8]
+      : isElectric
+        ? [0x38bdf8, 0x7dd3fc, 0x38bdf8, 0x0284c7]
+        : isFire
+          ? [0xf97316, 0xfbbf24, 0xef4444, 0xf97316]
+          : isHeavy
+            ? [0x334155, 0x334155, 0x334155, 0x334155]
+            : [0xff835f, 0xff835f, 0xff835f, 0xff835f];
+    const cuffColor = isHeavy ? 0xf59e0b : isElectric ? 0x1e3a8a : isFire ? 0x7c2d12 : brass;
+    const gemColor = isElectric ? 0xfef08a : isFire ? 0xfde047 : isHeavy ? 0xf59e0b : isRainbow ? 0x38bdf8 : cyan;
+
+    // 1. Ergonomic Ribbed Handle & Pommel
     part(g, new T.CylinderGeometry(0.072, 0.082, 0.38, 16), ink, 0, -0.37, 0);
     for (let i = 0; i < 3; i++) {
       part(g, new T.TorusGeometry(0.078, 0.015, 8, 16), slate, 0, -0.45 + i * 0.08, 0).rotation.x = Math.PI / 2;
     }
-    part(g, new T.SphereGeometry(0.095, 14, 10), brass, 0, -0.57, 0);
+    part(g, new T.SphereGeometry(0.095, 14, 10), cuffColor, 0, -0.57, 0);
 
-    // 2. Chunky Brass Wrist Cuff with Glowing Cyan Power Gem
-    box(g, brass, 0, -0.19, 0, 0.44, 0.15, 0.22, 0.045);
+    // 2. Wrist Cuff + Glowing Core Gem
+    box(g, cuffColor, 0, -0.19, 0, 0.44, 0.15, 0.22, 0.045);
     for (const s of [-1, 1]) {
       box(g, ink, 0, -0.19, s * 0.105, 0.18, 0.10, 0.035, 0.014);
-      part(g, new T.OctahedronGeometry(0.052), cyan, 0, -0.19, s * 0.128, {
-        emissive: cyan,
-        emissiveIntensity: 0.95,
+      part(g, new T.OctahedronGeometry(0.055), gemColor, 0, -0.19, s * 0.128, {
+        emissive: gemColor,
+        emissiveIntensity: 1.15,
       });
     }
 
-    // 3. Sculpted Oversized Windward Slap Glove (Rounded Palm + 4 Graduated Fingers + Thumb)
-    box(g, coral, 0, 0.06, 0, 0.50, 0.42, 0.20, 0.085);
+    // 3. Sculpted Glove Palm + 4 Graduated Fingers + Thumb
+    box(g, palmColor, 0, 0.06, 0, 0.50, 0.42, 0.20, 0.085, {
+      emissive: isFire ? 0x9a3412 : isElectric ? 0x0369a1 : isRainbow ? 0x701a75 : 0x000000,
+      emissiveIntensity: isFire || isElectric || isRainbow ? 0.35 : 0,
+      metalness: isHeavy ? 0.72 : 0.18,
+      roughness: isHeavy ? 0.24 : 0.38,
+    });
     const fingerSpecs = [
       { x: -0.185, h: 0.30, y: 0.33 },
       { x: -0.062, h: 0.36, y: 0.36 },
       { x: 0.062, h: 0.34, y: 0.35 },
       { x: 0.185, h: 0.26, y: 0.31 },
     ];
-    for (const f of fingerSpecs) {
-      box(g, 0xff835f, f.x, f.y, 0, 0.114, f.h, 0.165, 0.052);
-      // Subtle knuckle cushion highlight
-      part(g, new T.SphereGeometry(0.048, 10, 8), 0xffa688, f.x, 0.23, 0.075);
-    }
-    // Angled thumb
-    const thumb = box(g, 0xff7852, -0.29, 0.08, 0.03, 0.145, 0.28, 0.155, 0.06);
+    fingerSpecs.forEach((f, idx) => {
+      box(g, fingerColors[idx], f.x, f.y, 0, 0.114, f.h, 0.165, 0.052, {
+        metalness: isHeavy ? 0.72 : 0.18,
+        roughness: isHeavy ? 0.25 : 0.38,
+      });
+      // Heavy gauntlet gold knuckle studs OR standard knuckle cushions
+      part(
+        g,
+        new T.SphereGeometry(isHeavy ? 0.056 : 0.048, 10, 8),
+        isHeavy ? brass : isElectric ? 0xe0f2fe : isFire ? 0xfef08a : 0xffa688,
+        f.x,
+        0.23,
+        0.075,
+        isElectric || isFire ? { emissive: gemColor, emissiveIntensity: 0.9 } : undefined
+      );
+    });
+    const thumb = box(g, fingerColors[0], -0.29, 0.08, 0.03, 0.145, 0.28, 0.155, 0.06);
     thumb.rotation.z = 0.62;
 
-    // Bold Golden Star Emblem on BOTH front palm & back of glove
+    // 4. Ability-Specific Sculpted Signature Geometry!
+    if (isElectric) {
+      // Twin tesla voltage rings + glowing cyan-gold spark arcs
+      const arcGroup = new T.Group();
+      arcGroup.name = 'slapArcs';
+      for (const yOff of [-0.04, 0.22]) {
+        const coil = part(arcGroup, new T.TorusGeometry(0.32, 0.018, 6, 20), 0x38bdf8, 0, yOff, 0, {
+          emissive: 0x38bdf8,
+          emissiveIntensity: 1.5,
+        });
+        coil.rotation.x = Math.PI / 2;
+      }
+      part(arcGroup, new T.OctahedronGeometry(0.08), 0xfef08a, 0, 0.56, 0, {
+        emissive: 0xfef08a,
+        emissiveIntensity: 1.8,
+      });
+      g.add(arcGroup);
+    } else if (isFire) {
+      // Blazing sculpted 3D flame crown tips rising above fingers!
+      for (let k = -2; k <= 2; k++) {
+        const flame = part(
+          g,
+          new T.ConeGeometry(0.068, 0.24 + (2 - Math.abs(k)) * 0.04, 7),
+          k % 2 === 0 ? 0xfbbf24 : 0xf97316,
+          k * 0.11,
+          0.54 + (2 - Math.abs(k)) * 0.03,
+          0,
+          { emissive: 0xf97316, emissiveIntensity: 1.6, roughness: 0.2 }
+        );
+        flame.rotation.z = -k * 0.12;
+      }
+    } else if (isHeavy) {
+      // Heavy titan armored forearm plates + massive 1.24x scale!
+      box(g, brass, 0, 0.06, 0, 0.56, 0.16, 0.25, 0.03);
+      g.scale.setScalar(1.24);
+    } else if (isRainbow) {
+      // Orbiting prismatic crystal halo ring around glove
+      const ring = part(g, new T.TorusGeometry(0.35, 0.022, 8, 24), 0xf0abfc, 0, 0.18, 0, {
+        emissive: 0x38bdf8,
+        emissiveIntensity: 1.3,
+      });
+      ring.rotation.x = 0.65;
+    }
+
+    // Bold Star Emblem on BOTH front palm & back of glove
     const starShape = new T.Shape();
     for (let i = 0; i < 10; i++) {
       const r = i % 2 === 0 ? 0.125 : 0.058;
@@ -153,7 +245,7 @@ export function toolModel(item: Item) {
     const starGeom = new T.ExtrudeGeometry(starShape, { depth: 0.024, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 2 });
     starGeom.center();
     for (const s of [-1, 1]) {
-      part(g, starGeom.clone(), brass, 0, 0.05, s * 0.108, { emissive: brassDark, emissiveIntensity: 0.22 });
+      part(g, starGeom.clone(), gemColor, 0, 0.05, s * 0.108, { emissive: gemColor, emissiveIntensity: 0.45 });
     }
     starGeom.dispose();
   } else if (item === 'carpet') {

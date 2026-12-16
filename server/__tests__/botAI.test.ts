@@ -3,7 +3,7 @@ import { Economy } from '../economy';
 import { BotRunner, Runner, createObstacleWorld } from '../room';
 import { BOT_ROSTER, BOT_ROSTER_POOL, getSharedNavGraph } from '../botAI';
 import { GameRoom } from '../roomManager';
-import { arena, courtX } from '../../src/social/protocol';
+import { arena, courtX, isSlapItem } from '../../src/social/protocol';
 
 const STEP = 1 / 120;
 
@@ -99,7 +99,7 @@ describe('Intelligent Multi-Personality AI Bots (Task 03)', () => {
     }
 
     expect(arena(troll.pos)).toBe(true);
-    expect(troll.equipped).toBe('slap');
+    expect(isSlapItem(troll.equipped)).toBe(true);
     expect(slappedHuman).toBe(true);
     expect(human.ragdoll).toBeGreaterThan(1.5);
     expect(troll.cooldown).toBeGreaterThan(3.0); // Respects exact real slap cooldown!

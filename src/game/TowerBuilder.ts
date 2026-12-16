@@ -622,7 +622,31 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
   // =========================================================================
   const coinVisuals: { collider: Collider; mesh: THREE.Object3D; baseY: number; phase: number }[] = [];
   const bounceRings: { ring: THREE.Mesh; baseY: number; phase: number }[] = [];
+  const zoneRings: { ring: THREE.Mesh; zone: 'electric' | 'fire' | 'energy'; floorIndex: number; phase: number }[] = [];
+  const zoneRingGeom = new THREE.TorusGeometry(1.0, 0.055, 6, 20);
+  zoneRingGeom.rotateX(Math.PI / 2);
+  disposableGeoms.push(zoneRingGeom);
+  const zoneMats = {
+    electric: new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72 }),
+    fire: new THREE.MeshBasicMaterial({ color: '#fb923c', transparent: true, opacity: 0.78 }),
+    energy: new THREE.MeshBasicMaterial({ color: '#c084fc', transparent: true, opacity: 0.72 }),
+  };
+  disposableMats.push(zoneMats.electric, zoneMats.fire, zoneMats.energy);
   const cpIdToHandle = new Map<number, CheckpointPadHandle>();
+
+  const inferZoneEffect = (
+    floorIndex: number,
+    specId: string,
+    kind: string
+  ): 'electric' | 'fire' | 'energy' | undefined => {
+    if (kind !== 'solid' || specId.includes('deck') || specId.includes('base') || specId.includes('pillar')) {
+      return undefined;
+    }
+    if (floorIndex === 4 || floorIndex === 5) return 'electric';
+    if (floorIndex === 7 || floorIndex === 9) return 'fire';
+    if (floorIndex === 6 || floorIndex === 8) return 'energy';
+    return undefined;
+  };
 
   const floorDefs = buildAllFloorDefinitions();
 
@@ -637,11 +661,13 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
         : new THREE.Euler(0, 0, 0, 'YXZ');
       const quat = new THREE.Quaternion().setFromEuler(euler);
 
+      const zoneEffect = spec.zoneEffect ?? inferZoneEffect(floor.floorIndex, spec.id, kind);
       const collider: Collider = {
         id: spec.id,
         floorIndex: floor.floorIndex,
         shape: spec.shape,
         kind,
+        zoneEffect,
         position: pos.clone(),
         prevPosition: pos.clone(),
         quaternion: quat.clone(),
@@ -719,6 +745,31 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
           bRing.position.set(pos.x, pos.y + 0.3, pos.z);
           targetGroup.add(bRing);
           bounceRings.push({ ring: bRing, baseY: pos.y + 0.25, phase: bounceRings.length * 1.4 });
+        }
+
+        if (zoneEffect && !spec.motion) {
+          const rad =
+            spec.shape === 'sphere'
+              ? (spec.radius ?? 1.2) * 0.92
+              : spec.shape === 'cylinder'
+                ? (spec.radius ?? 1.1) * 0.95
+                : Math.max(spec.size?.[0] ?? 2.2, spec.size?.[2] ?? 2.2) * 0.48;
+          const topOff =
+            spec.shape === 'sphere'
+              ? (spec.radius ?? 1.2) * 0.72
+              : spec.shape === 'cylinder'
+                ? (spec.height ?? 1) * 0.5 + 0.05
+                : (spec.size?.[1] ?? 0.7) * 0.5 + 0.04;
+          const zRing = new THREE.Mesh(zoneRingGeom, zoneMats[zoneEffect]);
+          zRing.position.set(pos.x, pos.y + topOff, pos.z);
+          zRing.scale.set(rad, 1, rad);
+          targetGroup.add(zRing);
+          zoneRings.push({
+            ring: zRing,
+            zone: zoneEffect,
+            floorIndex: floor.floorIndex,
+            phase: zoneRings.length * 0.65,
+          });
         }
 
         collider.mesh = mesh;
@@ -880,6 +931,17 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
       const s = 0.85 + pulse * 0.35;
       br.ring.scale.set(s, s, s);
       (br.ring.material as THREE.MeshBasicMaterial).opacity = 1 - pulse;
+    }
+
+    // Subtle Special Parkour Zone shimmer (Electric cyan pulse, Fire heat flicker, Energy harmonic wave)
+    zoneMats.electric.opacity = 0.52 + Math.abs(Math.sin(simTime * 6.5)) * 0.36;
+    zoneMats.fire.opacity = 0.56 + Math.abs(Math.sin(simTime * 4.8 + 1.1)) * 0.34;
+    zoneMats.energy.opacity = 0.50 + Math.abs(Math.sin(simTime * 3.2 + 2.2)) * 0.36;
+    for (let i = 0; i < zoneRings.length; i++) {
+      const zr = zoneRings[i];
+      if (floorGroups[zr.floorIndex]?.visible) {
+        zr.ring.rotation.y = simTime * (zr.zone === 'electric' ? 2.4 : zr.zone === 'fire' ? -1.2 : 1.5) + zr.phase;
+      }
     }
 
     // Update Floor 2-3 FREE ELECTRIC portal arcs, shaking figurine & floating Taser pedestal

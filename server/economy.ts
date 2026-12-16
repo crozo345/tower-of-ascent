@@ -2,7 +2,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {createRequire} from 'node:module';
 const sqlite:typeof import('node:sqlite')=createRequire(import.meta.url)('node:sqlite');
 import {randomUUID, randomBytes,createHash} from 'node:crypto';
-import {prices,shopItems,type Item,type ShopItem,type Account} from '../src/social/protocol';
+import {buyableItems,prices,type BuyableItem,type Item,type Account} from '../src/social/protocol';
 
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
 
@@ -145,8 +145,8 @@ export class Economy {
       return !!this.db.prepare('UPDATE players SET coins=coins+1 WHERE id=?').run(id).changes;
     });
   }
-  buy(id:string,item:ShopItem){
-    if(!shopItems.includes(item))return false;
+  buy(id:string,item:BuyableItem){
+    if(!buyableItems.includes(item))return false;
     const cost=prices[item];
     return this.atomic(()=>{
       if(!this.db.prepare('INSERT OR IGNORE INTO inventory VALUES(?,?)').run(id,item).changes)return false;

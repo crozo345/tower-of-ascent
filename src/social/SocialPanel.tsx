@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
-import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Pencil,X,Share2,Check,DoorOpen,Lock,Globe,PlayCircle} from 'lucide-react';
-import {items,prices,arena,atGate, type Item, type JoinErrorCode, type ShopItem} from './protocol';
+import {Backpack,Users,Coins,Hand,Anchor,Wind,Zap,Flame,Shield,Sparkles,Pencil,X,Share2,Check,DoorOpen,Lock,Globe,PlayCircle} from 'lucide-react';
+import {items,slapItems,prices,arena,atGate, type BuyableItem, type Item, type JoinErrorCode, type ShopItem} from './protocol';
 import type {World,View} from './World';
 import './social.css';
 
@@ -32,7 +32,16 @@ const messages:Record<string,string[]>={
   fall:['Try again','حاول مجددًا'],
   hazard:['Watch out!','انتبه!'],
 };
-const icons:Record<Item,typeof Anchor>={hook:Anchor,slap:Hand,carpet:Wind,taser:Zap};
+const icons:Record<Item,typeof Anchor>={
+  hook:Anchor,
+  slap:Hand,
+  slap_electric:Zap,
+  slap_fire:Flame,
+  slap_heavy:Shield,
+  slap_rainbow:Sparkles,
+  carpet:Wind,
+  taser:Zap,
+};
 export const SocialPanel = React.memo(function SocialPanel({
   world,
   state,
@@ -70,18 +79,44 @@ export const SocialPanel = React.memo(function SocialPanel({
   const me=f?.players.find(p=>p.id===f.id), active=me?.equipped;
   const currentName=me?.name??account?.name??'';
   const name:Record<Item,string>=ar
-    ? {hook:'الخطاف',slap:'كف المرح',carpet:'السجادة الطائرة',taser:'الصاعق الكهربائي'}
-    : {hook:'Grappling Hook',slap:'Slap Tool',carpet:'Flying Carpet',taser:'Electric Taser'};
+    ? {
+        hook:'الخطاف',
+        slap:'كف قياسي',
+        slap_electric:'كف كهربائي',
+        slap_fire:'كف ناري',
+        slap_heavy:'كف عملاق ثقيل',
+        slap_rainbow:'كف قوس قزح',
+        carpet:'السجادة الطائرة',
+        taser:'الصاعق الكهربائي',
+      }
+    : {
+        hook:'Grappling Hook',
+        slap:'Standard Slap',
+        slap_electric:'Electric Slap',
+        slap_fire:'Fire Slap',
+        slap_heavy:'Heavy Slap',
+        slap_rainbow:'Rainbow Slap',
+        carpet:'Flying Carpet',
+        taser:'Electric Taser',
+      };
   const desc:Record<Item,string>=ar
     ? {
         hook:'صوّب واضغط E للسحب (٣٦م).',
-        slap:'اضغط E لصفع اللاعبين بساحة الكف.',
+        slap:'اضغط E لصفع اللاعبين في كل أنحاء البرج وساحة الكف.',
+        slap_electric:'صفعة كهربائية تصعق وتجمّد الخصم (١.٥ث) مع دفع.',
+        slap_fire:'صفعة نارية تقذف الخصم عاليًا بشرارات اللهب.',
+        slap_heavy:'قفاز عملاق بدفع هائل وتجميد راجدول ٢.٦ث.',
+        slap_rainbow:'صفعة قوس قزح تقذف الخصم لأعلى مع انفجار ألوان.',
         carpet:'Space ↑ · C ↓ · E هبوط.',
         taser:'صوّب + E أو المس اللاعب للتجميد (٢.٥ث).',
       }
     : {
         hook:'Aim & press E to grapple (36m).',
-        slap:'Press E to slap in Slap Zone.',
+        slap:'Press E to slap players anywhere in the Tower or Slap Zone.',
+        slap_electric:'Voltage slap: knocks back + 1.5s electric shock stun.',
+        slap_fire:'Blazing uppercut slap with fiery high launch & embers.',
+        slap_heavy:'Titan gauntlet: massive knockback & 2.6s heavy ragdoll.',
+        slap_rainbow:'Prismatic super-bounce slap with rainbow burst.',
         carpet:'Space ↑ · C ↓ · E land.',
         taser:'Aim + E or tap player to freeze (2.5s).',
       };
@@ -141,7 +176,9 @@ export const SocialPanel = React.memo(function SocialPanel({
   };
 
   const inside=me&&arena(me.p);
-  const notice=state.notice==='slapOnly'?(ar?'الكف أو الصاعق فقط داخل الساحة':'Slap or Electric Taser only here'):state.notice==='arena'?(ar?'ادخل بوابة ساحة الكف يسار البداية':'Enter the Slap Zone left of spawn'):messages[state.notice??'']?.[ar?1:0];
+  const rawNotice=state.notice??'';
+  const baseNotice=rawNotice.startsWith('hit:')?'hit':rawNotice.startsWith('slap:')?'':rawNotice;
+  const notice=baseNotice==='slapOnly'?(ar?'أدوات الكف أو الصاعق فقط داخل الساحة':'Slap tools or Electric Taser only here'):baseNotice==='arena'?(ar?'ادخل بوابة ساحة الكف يسار البداية':'Enter the Slap Zone left of spawn'):messages[baseNotice]?.[ar?1:0];
   const isFlying=world.localFlying||Boolean(me?.flying);
   const inUse=isFlying||Boolean(me?.anchor);
   const shelf=panel==='hook'||panel==='slap'||panel==='carpet'?panel:null;
@@ -254,7 +291,35 @@ export const SocialPanel = React.memo(function SocialPanel({
           >
             <PlayCircle size={18}/> {adBusy?(ar?'جارٍ عرض الإعلان...':'Loading Ad...'):Date.now()<adCooldownUntil?(ar?'جاهز بعد دقيقة':'Ready in 1 min'):(ar?'شاهد إعلان · +50 عملة مجانًا':'Watch Ad · +50 Free Coins')}
           </button>}
-          {shelf?<><Icon size={48}/><h2>{name[shelf]}</h2><p>{desc[shelf]}</p>
+          {shelf==='slap'?(
+            <>
+              <Icon size={40}/><h2>{ar?'مجموعة قفازات الكف':'Slap Glove Arsenal'}</h2>
+              <p>{ar?'تعمل في كل أنحاء البرج وساحة الكف!':'Works everywhere across the Tower & Slap Zone!'}</p>
+              <div style={{display:'grid',gap:'7px',width:'100%'}}>
+                {slapItems.map((slapKey)=>{
+                  const Pic=icons[slapKey];
+                  const owned=account?.owned.includes(slapKey);
+                  return (
+                    <div key={slapKey} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px',background:'rgba(15,23,42,0.55)',padding:'7px 10px',borderRadius:'10px',border:'1px solid rgba(148,163,184,0.2)'}}>
+                      <div style={{textAlign:ar?'right':'left',flex:1}}>
+                        <div style={{display:'flex',alignItems:'center',gap:'6px',fontWeight:800,fontSize:'0.88rem'}}><Pic size={15}/> {name[slapKey]}</div>
+                        <div style={{fontSize:'0.74rem',opacity:0.78}}>{desc[slapKey]}</div>
+                      </div>
+                      {owned?(
+                        <button className={active===slapKey?'btn-primary':'btn-secondary'} style={{padding:'6px 10px',fontSize:'0.78rem'}} onClick={()=>{onEquipCue?.();world.blocked=false;world.send({type:'input',paused:false});world.send({type:'equip',item:slapKey});close()}}>
+                          {active===slapKey?(ar?'إلغاء':'Unequip'):(ar?'تجهيز':'Equip')}
+                        </button>
+                      ):(
+                        <button className="btn-primary" style={{padding:'6px 10px',fontSize:'0.78rem'}} disabled={(account?.coins??0)<prices[slapKey]} onClick={()=>{world.blocked=false;world.send({type:'input',paused:false});world.send({type:'buy',item:slapKey});close()}}>
+                          {ar?'شراء':'Buy'} · {prices[slapKey]}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ):shelf?<><Icon size={48}/><h2>{name[shelf]}</h2><p>{desc[shelf]}</p>
             {account?.owned.includes(shelf)?<button className="btn-secondary" onClick={()=>{onEquipCue?.();world.blocked=false;world.send({type:'input',paused:false});world.send({type:'equip',item:shelf});close()}}>{active===shelf?(ar?'إلغاء التجهيز':'Unequip'):(ar?'تجهيز':'Equip')}</button>:
             <button className="btn-primary" disabled={(account?.coins??0)<prices[shelf]} onClick={()=>{if(!confirm)return setConfirm(true);world.blocked=false;world.send({type:'input',paused:false});world.send({type:'buy',item:shelf});close()}}>{confirm?(ar?'تأكيد':'Confirm'):(ar?'شراء':'Buy')} · {prices[shelf]}</button>}
           </>:<>{items.map(item=>{
@@ -264,7 +329,7 @@ export const SocialPanel = React.memo(function SocialPanel({
               ? (active===item?(ar?'مجهز':'Equipped'):(ar?'تجهيز':'Equip'))
               : item==='taser'
                 ? (ar?'مجاني · الطابق ٢–٣':'FREE · Floor 2–3')
-                : String(prices[item as ShopItem]);
+                : String(prices[item as BuyableItem]);
             return <button key={item} className={active===item?'btn-primary':'btn-secondary'} disabled={!owned} onClick={()=>{onEquipCue?.();world.blocked=false;world.send({type:'input',paused:false});world.send({type:'equip',item});close()}}><Pic size={18}/>{name[item]} · {label}</button>;
           })}</>}
         </>}

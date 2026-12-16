@@ -19,6 +19,7 @@ class Visual {
   private lodToggle=false;
   private wasGrounded=true;
   private prevVy=0;
+  private lastSlapFxSeq=0;
   rig:CharacterMesh; label?:T.Sprite; labelName=''; hand?:T.Group; carpet?:T.Group; rope?:T.Line; zapCyan?:T.Line; zapYellow?:T.Line;
   equipped:Item|null=null; swing=0;hit=0;animation=0;local:boolean;
   carpetPitch=0; carpetRoll=0; prevYaw=0;
@@ -47,7 +48,7 @@ class Visual {
     this.hand=this.carpet=this.rope=this.zapCyan=this.zapYellow=undefined;
   }
   dispose(){this.clear();if(this.label)release(this.label);if(!this.local)this.rig.dispose();}
-  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,viewerPos:T.Vector3,localFlyingOverride?:boolean){
+  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,viewerPos:T.Vector3,localFlyingOverride?:boolean,onSlapFx?:(item:string,pos:[number,number,number])=>void){
     const isFlying=this.local&&localFlyingOverride!==undefined?localFlyingOverride:a.flying;
     if(!this.local){
       const nextSkinId=a.skinId??'classic';
@@ -108,6 +109,14 @@ class Visual {
     if(this.hand&&this.equipped==='taser'){
       const arcs=this.hand.getObjectByName('taserArcs');
       if(arcs){arcs.visible=this.animation>0||!!a.zapTarget||(Math.floor(t*12)%3===0);arcs.rotation.z=t*18;}
+    }
+    if(this.hand&&this.equipped==='slap_electric'){
+      const arcs=this.hand.getObjectByName('slapArcs');
+      if(arcs){arcs.rotation.y=t*8;}
+    }
+    if(a.slapFx&&a.slapFx.seq!==this.lastSlapFxSeq){
+      this.lastSlapFxSeq=a.slapFx.seq;
+      onSlapFx?.(a.slapFx.item,a.slapFx.pos);
     }
     if(this.swing!==a.swing){this.swing=a.swing;this.animation=.44;}
     if(this.hit!==a.hit){this.hit=a.hit;this.rig.triggerHurtFlash();}
@@ -312,6 +321,9 @@ export class World {
           this.localFlying=false;this.localAnchor=null;
         }else if(m.kind==='ragdoll'){
           this.localRagdoll=Number(m.duration||2.0);
+          if(typeof m.shockDuration==='number'&&m.shockDuration>0){
+            this.localShocked=Math.max(this.localShocked,m.shockDuration);
+          }
           this.localFlying=false;this.localAnchor=null;
           if(Array.isArray(m.v)&&m.v.length===3){
             this.pendingRagdollVel=new T.Vector3(m.v[0],m.v[1],m.v[2]);
@@ -444,7 +456,9 @@ export class World {
       const isMe=a.id===f.id;
       let visual=this.visuals.get(a.id);
       if(!visual){visual=new Visual(this.scene,a,isMe?rig:undefined);this.visuals.set(a.id,visual);}
-      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,viewerPos,isMe?this.localFlying:undefined);
+      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,viewerPos,isMe?this.localFlying:undefined,(item,pos)=>{
+        this.fx(`slapFx:${item}:${pos[0].toFixed(1)},${pos[1].toFixed(1)},${pos[2].toFixed(1)}`);
+      });
     }
   }
   tick(
@@ -553,6 +567,7 @@ export class World {
       },
       onCheckpoint:(id,fl,pos)=>events.onCheckpoint(id,fl,pos),
       onVictory:()=>{},
+      onZoneEffect:(zone,pos)=>events.onZoneEffect?.(zone,pos),
     };
 
     let steps=0;
@@ -621,7 +636,12 @@ export class World {
         }
         p.groundBelowY=0;
       }else{
-        if(this.localShocked>0){
+        if(this.localRagdoll>0){
+          // Tower-wide physical ragdoll knockback tumble!
+          const damp=Math.exp(-(p.grounded?3.2:0.35)*physStep);
+          p.velocity.x*=damp;p.velocity.z*=damp;
+          p.step(physStep,{moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false,flyDownPressed:false},yaw,this.tower.colliders,'checkpoint',onlineEvents);
+        }else if(this.localShocked>0){
           p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;
           p.step(physStep,{moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false,flyDownPressed:false},yaw,this.tower.colliders,'checkpoint',onlineEvents);
         }else{

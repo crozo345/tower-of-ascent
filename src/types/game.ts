@@ -142,11 +142,14 @@ export type ColliderKind =
   | 'bounce'
   | 'collectible';
 
+export type ZoneEffect = 'electric' | 'fire' | 'energy';
+
 export interface Collider {
   id: string;
   floorIndex: number; // 0 = lobby, 1..10 = floors, 11 = victory
   shape: ColliderShape;
   kind: ColliderKind;
+  zoneEffect?: ZoneEffect;
   position: THREE.Vector3;
   prevPosition: THREE.Vector3;
   quaternion: THREE.Quaternion;
@@ -211,6 +214,7 @@ export interface ObstacleSpec {
   spawnYaw?: number;
   climbFacingYaw?: number;
   bounceVelocity?: number;
+  zoneEffect?: ZoneEffect;
 }
 
 export interface InputState {
