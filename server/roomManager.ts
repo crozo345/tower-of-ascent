@@ -17,12 +17,13 @@ import {
   nearStallSafe,
   type ObstacleWorld,
 } from './room';
-import { BOT_ROSTER } from './botAI';
+import { BOT_ROSTER, BOT_ROSTER_POOL, type BotRosterProfile } from './botAI';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_EMPTY_TTL_MS = 20_000;
 const EXTRA_PUBLIC_TTL_MS = 30_000;
-const TARGET_POPULATED_LOBBY_COUNT = 7; // Smoothly scales 6 -> 0 bots as 1 -> 7+ humans join!
+const TARGET_POPULATED_LOBBY_COUNT = 7; // Smoothly scales up to 6 active bots when 1 human is online, down to 0 at 7+ humans!
+const INITIAL_PUBLIC_BOT_COUNT = 4; // Start with 4 lively bots so new ones can suddenly join & leave naturally!
 
 function hashPassword(roomCode: string, raw: string): string {
   return createHash('sha256').update(`${roomCode}:${raw}`).digest('hex');
@@ -49,6 +50,11 @@ export class GameRoom {
   public hostId: string | null = null;
   public hostName: string | undefined;
   private readonly passwordHash: string | null;
+  private readonly economy: Economy;
+  private readonly botsEnabled: boolean;
+  private readonly botSessionExpiresAt = new Map<string, number>();
+  private nextBotChurnAt = 0;
+  private botSeedCounter = 1;
 
   constructor(
     public readonly code: string,
@@ -60,18 +66,163 @@ export class GameRoom {
   ) {
     // One shared obstacle simulation per room (10x lower CPU/RAM than per-player worlds!)
     this.world = createObstacleWorld();
+    this.economy = economy;
+    this.botsEnabled = visibility === 'public' && Boolean(options?.enablePublicBots);
     this.passwordHash =
       options?.password && options.password.trim().length > 0
         ? hashPassword(code, options.password.trim())
         : null;
     this.hostId = options?.hostId ?? null;
     this.hostName = options?.hostName;
+  }
 
-    if (visibility === 'public' && options?.enablePublicBots) {
-      for (let i = 0; i < BOT_ROSTER.length; i++) {
-        this.bots.push(new BotRunner(BOT_ROSTER[i], economy, this.world, i + 1));
+  private maxAllowedBots(): number {
+    if (!this.botsEnabled || this.clients.size === 0) return 0;
+    return Math.max(
+      0,
+      Math.min(
+        BOT_ROSTER.length,
+        TARGET_POPULATED_LOBBY_COUNT - this.clients.size,
+        this.maxPlayers - this.clients.size
+      )
+    );
+  }
+
+  private spawnBotProfile(profile: BotRosterProfile, nowMs: number, spawnAtLobbyGate = false): BotRunner {
+    const bot = new BotRunner(profile, this.economy, this.world, this.botSeedCounter++);
+    if (spawnAtLobbyGate && profile.startArea === 'lobby') {
+      // Newly arriving players appear naturally around the Lobby Spawn Pad!
+      const jitterX = (Math.random() - 0.5) * 4.4;
+      const jitterZ = 1.4 + Math.random() * 3.0;
+      bot.player.position.set(jitterX, 0.55, jitterZ);
+      bot.player.facingYaw = Math.PI + (Math.random() - 0.5) * 0.6;
+      bot.yaw = bot.player.facingYaw;
+    }
+    this.bots.push(bot);
+    // Natural random session length: 55s .. 155s before deciding to leave the server!
+    const sessionMs = (55 + Math.random() * 100) * 1000;
+    this.botSessionExpiresAt.set(bot.id, nowMs + sessionMs);
+    return bot;
+  }
+
+  private seedInitialBots(nowMs: number): void {
+    const cap = this.maxAllowedBots();
+    if (cap <= 0 || this.bots.length > 0) return;
+
+    const initialTarget = Math.min(cap, INITIAL_PUBLIC_BOT_COUNT);
+    const usedIds = new Set<string>();
+    const humanNames = new Set([...this.clients.values()].map((c) => c.name.toLowerCase()));
+
+    const pickFrom = (predicate: (p: BotRosterProfile) => boolean): BotRosterProfile | undefined => {
+      const candidates = BOT_ROSTER_POOL.filter(
+        (p) => !usedIds.has(p.id) && !humanNames.has(p.name.toLowerCase()) && predicate(p)
+      );
+      if (candidates.length === 0) return undefined;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    };
+
+    // Always seed balanced lively initial mix: 2 pure competitive parkour climbers, 1 social/explorer, 1 troll
+    const selectors: Array<(p: BotRosterProfile) => boolean> = [
+      (p) => p.personality === 'competitive',
+      (p) => p.personality === 'competitive',
+      (p) => p.personality === 'explorer' || p.personality === 'social',
+      (p) => p.personality === 'troll',
+    ];
+    for (let i = 0; i < initialTarget; i++) {
+      const chosen = pickFrom(selectors[i] ?? (() => true)) ?? pickFrom(() => true);
+      if (!chosen) break;
+      usedIds.add(chosen.id);
+      this.spawnBotProfile(chosen, nowMs, false);
+    }
+    this.nextBotChurnAt = nowMs + (12 + Math.random() * 14) * 1000;
+  }
+
+  /**
+   * Organic multiplayer churn: bots randomly join suddenly at the Lobby spawn pad
+   * or leave cleanly after their natural session expires, while keeping pure climbers
+   * prioritized and capping trolls to at most 2 active at any time.
+   */
+  public processBotLifecycle(nowMs: number): { joined: string[]; left: string[] } {
+    const joined: string[] = [];
+    const left: string[] = [];
+    if (!this.botsEnabled || this.clients.size === 0) {
+      if (this.bots.length > 0) {
+        for (const b of this.bots) left.push(b.name);
+        this.bots.length = 0;
+        this.botSessionExpiresAt.clear();
+      }
+      return { joined, left };
+    }
+
+    const cap = this.maxAllowedBots();
+
+    // 1. Scale down smoothly if real human players took slots
+    while (this.bots.length > cap) {
+      const idx = this.bots.findIndex((b) => b.ragdoll <= 0 && b.shocked <= 0);
+      const removeIdx = idx >= 0 ? idx : this.bots.length - 1;
+      const [removed] = this.bots.splice(removeIdx, 1);
+      if (removed) {
+        this.botSessionExpiresAt.delete(removed.id);
+        left.push(removed.name);
       }
     }
+
+    if (nowMs < this.nextBotChurnAt) {
+      return { joined, left };
+    }
+    // Schedule next sudden join/leave event randomly between 12s and 28s
+    this.nextBotChurnAt = nowMs + (12 + Math.random() * 16) * 1000;
+
+    // 2. Organic Sudden Leave (expired session OR occasional spontaneous leave when >= 3 bots active)
+    const expiredIdx = this.bots.findIndex(
+      (b) => (this.botSessionExpiresAt.get(b.id) ?? Infinity) <= nowMs && b.ragdoll <= 0 && b.shocked <= 0
+    );
+    if (expiredIdx >= 0) {
+      const [removed] = this.bots.splice(expiredIdx, 1);
+      if (removed) {
+        this.botSessionExpiresAt.delete(removed.id);
+        left.push(removed.name);
+      }
+    } else if (this.bots.length >= 4 && Math.random() < 0.34) {
+      const candidates = this.bots
+        .map((b, idx) => ({ b, idx }))
+        .filter(({ b }) => b.ragdoll <= 0 && b.shocked <= 0);
+      if (candidates.length > 0) {
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        const [removed] = this.bots.splice(pick.idx, 1);
+        if (removed) {
+          this.botSessionExpiresAt.delete(removed.id);
+          left.push(removed.name);
+        }
+      }
+    }
+
+    // 3. Organic Sudden Join (fresh natural persona joins suddenly at Lobby spawn!)
+    if (this.bots.length < cap && (this.bots.length < 3 || Math.random() < 0.72)) {
+      const activeIds = new Set(this.bots.map((b) => b.id));
+      const humanNames = new Set([...this.clients.values()].map((c) => c.name.toLowerCase()));
+      const activeTrolls = this.bots.filter((b) => b.profile.personality === 'troll').length;
+      const activeCompetitors = this.bots.filter((b) => b.profile.personality === 'competitive').length;
+
+      let pool = BOT_ROSTER_POOL.filter(
+        (p) => !activeIds.has(p.id) && !humanNames.has(p.name.toLowerCase())
+      );
+      // Cap trolls to max 2 (and prefer keeping at least 2 pure parkour competitors!)
+      if (activeTrolls >= 2) {
+        pool = pool.filter((p) => p.personality !== 'troll');
+      }
+      if (activeCompetitors < 2) {
+        const compPool = pool.filter((p) => p.personality === 'competitive');
+        if (compPool.length > 0) pool = compPool;
+      }
+      if (pool.length > 0) {
+        const chosen = pool[Math.floor(Math.random() * pool.length)];
+        const spawned = this.spawnBotProfile(chosen, nowMs, true);
+        joined.push(spawned.name);
+      }
+    }
+
+    return { joined, left };
   }
 
   public get hasPassword(): boolean {
@@ -89,22 +240,11 @@ export class GameRoom {
   }
 
   public activeBots(): BotRunner[] {
-    if (
-      this.visibility !== 'public' ||
-      this.bots.length === 0 ||
-      this.clients.size === 0
-    ) {
+    if (!this.botsEnabled || this.clients.size === 0 || this.bots.length === 0) {
       return [];
     }
-    const desired = Math.max(
-      0,
-      Math.min(
-        this.bots.length,
-        TARGET_POPULATED_LOBBY_COUNT - this.clients.size,
-        this.maxPlayers - this.clients.size
-      )
-    );
-    return desired > 0 ? this.bots.slice(0, desired) : [];
+    const cap = this.maxAllowedBots();
+    return cap > 0 ? this.bots.slice(0, cap) : [];
   }
 
   public get botsVisible(): boolean {
@@ -126,6 +266,9 @@ export class GameRoom {
       this.hostId = runner.id;
       this.hostName = runner.name;
     }
+    if (this.botsEnabled && this.bots.length === 0) {
+      this.seedInitialBots(Date.now());
+    }
   }
 
   public removeClient(ws: WebSocket): void {
@@ -138,6 +281,8 @@ export class GameRoom {
     }
     if (this.clients.size === 0) {
       this.emptySince = Date.now();
+      this.bots.length = 0;
+      this.botSessionExpiresAt.clear();
     }
   }
 
@@ -163,6 +308,11 @@ export class GameRoom {
   public tick(time: number, now: number, shouldBroadcast: boolean): void {
     // 0% CPU when room has no connected human players!
     if (this.clients.size === 0) return;
+
+    // Run organic bot sudden join/leave churn once per broadcast cadence (lightweight!)
+    if (shouldBroadcast) {
+      this.processBotLifecycle(Date.now());
+    }
 
     // Advance the room's shared moving/rotating/blinking obstacles ONCE per tick
     this.world.advance(time);

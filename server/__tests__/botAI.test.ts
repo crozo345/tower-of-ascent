@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Economy } from '../economy';
 import { BotRunner, Runner, createObstacleWorld } from '../room';
-import { BOT_ROSTER, getSharedNavGraph } from '../botAI';
+import { BOT_ROSTER, BOT_ROSTER_POOL, getSharedNavGraph } from '../botAI';
+import { GameRoom } from '../roomManager';
 import { arena, courtX } from '../../src/social/protocol';
 
 const STEP = 1 / 120;
@@ -183,6 +184,65 @@ describe('Intelligent Multi-Personality AI Bots (Task 03)', () => {
     expect(movedBots).toBe(BOT_ROSTER.length);
     // 10s of 6-bot simulation must run far faster than real time (< 1500ms total = < 15% of 1 CPU core!)
     expect(elapsedMs).toBeLessThan(1500);
+    db.db.close();
+  });
+
+  it('pure competitive parkour bots NEVER troll or equip slap tools even right next to other players', () => {
+    const db = new Economy(':memory:');
+    const world = createObstacleWorld();
+    const racers = BOT_ROSTER_POOL.filter((p) => p.personality === 'competitive');
+    expect(racers.length).toBeGreaterThanOrEqual(4);
+    for (const r of racers) {
+      expect(r.aggressiveness).toBe(0);
+      expect(r.climbDesire).toBeGreaterThanOrEqual(0.9);
+    }
+
+    const racer = new BotRunner(racers[0], db, world, 7);
+    const human = new Runner(db.identify()!.id, 'FriendlyHuman', 'girl', db, () => {}, false, world);
+    human.player.position.copy(racer.player.position);
+    human.player.position.x += 1.0;
+
+    for (let i = 0; i < 120 * 6; i++) {
+      const t = i * STEP;
+      world.advance(t);
+      racer.stepAI(t, [racer, human]);
+      expect(racer.equipped).not.toBe('slap');
+    }
+    expect(human.hit).toBe(0);
+    expect(human.ragdoll).toBe(0);
+    db.db.close();
+  });
+
+  it('organically joins new personas suddenly and lets expired bots leave cleanly over time', () => {
+    const db = new Economy(':memory:');
+    const room = new GameRoom('PUB1', 'Public Server #1', 'public', 12, db, { enablePublicBots: true });
+    const fakeWs = {} as any;
+    const human = new Runner(db.identify()!.id, 'LivePlayer', 'boy', db, () => {}, false, room.world);
+
+    room.addClient(fakeWs, human);
+    expect(room.bots.length).toBe(4); // Initial wave leaves room for organic sudden joins!
+
+    let totalJoined = 0;
+    let totalLeft = 0;
+    let clockMs = Date.now();
+    // Advance virtual clock across 6 minutes in 15s steps
+    for (let stepIdx = 0; stepIdx < 24; stepIdx++) {
+      clockMs += 15_000;
+      const ev = room.processBotLifecycle(clockMs);
+      totalJoined += ev.joined.length;
+      totalLeft += ev.left.length;
+      expect(room.bots.length).toBeLessThanOrEqual(6);
+      // Trolls are always capped <= 2 so lobby never becomes annoying
+      const trolls = room.bots.filter((b) => b.profile.personality === 'troll').length;
+      expect(trolls).toBeLessThanOrEqual(2);
+    }
+
+    expect(totalJoined).toBeGreaterThanOrEqual(2);
+    expect(totalLeft).toBeGreaterThanOrEqual(1);
+
+    // When all humans leave, bots clear cleanly for 0% idle CPU
+    room.removeClient(fakeWs);
+    expect(room.bots.length).toBe(0);
     db.db.close();
   });
 });

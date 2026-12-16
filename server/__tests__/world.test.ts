@@ -177,16 +177,16 @@ it('spawns natural multi-personality bots in empty public lobbies without BOT la
   try{
     await once(client,'open');
     client.send(JSON.stringify({type:'join',name:'Tester01',skinId:'gold',showHalo:true}));
-    const snap=await wait(f=>f.players.length===7);
-    // 1 human + 6 distinct natural-name AI characters
-    expect(snap.players.length).toBe(7);
+    const snap=await wait(f=>f.players.length>=5);
+    // 1 human + initial wave of 4 distinct natural-name AI characters (with organic joins/leaves over time!)
+    expect(snap.players.length).toBeGreaterThanOrEqual(5);
     // ZERO "BOT" labels exposed in any display name!
     for(const pl of snap.players){
       expect(pl.name.toLowerCase()).not.toContain('bot');
       expect(typeof pl.skinId).toBe('string');
     }
     const distinctSkins=new Set(snap.players.map(p=>p.skinId));
-    expect(distinctSkins.size).toBeGreaterThanOrEqual(4);
+    expect(distinctSkins.size).toBeGreaterThanOrEqual(3);
   }finally{client.terminate();http.close();await once(http,'close');db.db.close();}
 });
 

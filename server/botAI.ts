@@ -35,14 +35,19 @@ export interface BotRosterProfile {
   startArea: 'lobby' | 'arena';
   startPos: [number, number, number];
   skill: number; // 0.65..1.0 jump accuracy & pace variance
-  aggressiveness: number; // 0..1 willingness to chase/slap in Slap Zone
+  aggressiveness: number; // 0..1 willingness to chase/slap in Slap Zone (0 = pure non-troll!)
+  climbDesire: number; // 0..1 base likelihood to climb the tower vs hang out in lobby
 }
 
 /**
- * Natural human-like NPC roster (zero "BOT" branding anywhere in display names).
+ * Rich 14-character natural NPC pool (zero "BOT" branding anywhere).
+ * - Competitive bots have aggressiveness = 0 and high climbDesire (pure parkour racers, NEVER troll!).
+ * - Explorer & Social bots dynamically and randomly choose whether to climb or hang out in Lobby.
+ * - Troll bots (max 2 active at a time) handle playful Slap Zone duels without harassing tower climbers.
  * Internal IDs are strictly prefixed with `npc_` so bots never mix with persistent player data.
  */
-export const BOT_ROSTER: readonly BotRosterProfile[] = [
+export const BOT_ROSTER_POOL: readonly BotRosterProfile[] = [
+  // Pure Competitive Parkour Racers (NEVER troll or slap players!)
   {
     id: 'npc_kai_runner',
     name: 'KaiRunner',
@@ -53,7 +58,8 @@ export const BOT_ROSTER: readonly BotRosterProfile[] = [
     startArea: 'lobby',
     startPos: [-2.2, 0.55, -3.5],
     skill: 0.94,
-    aggressiveness: 0.25,
+    aggressiveness: 0,
+    climbDesire: 0.96,
   },
   {
     id: 'npc_luna_leap',
@@ -64,9 +70,146 @@ export const BOT_ROSTER: readonly BotRosterProfile[] = [
     personality: 'competitive',
     startArea: 'lobby',
     startPos: [2.8, 0.55, -2.8],
-    skill: 0.88,
-    aggressiveness: 0.2,
+    skill: 0.89,
+    aggressiveness: 0,
+    climbDesire: 0.95,
   },
+  {
+    id: 'npc_leo_dash',
+    name: 'LeoDash',
+    skin: 'boy',
+    skinId: 'emerald',
+    showHalo: true,
+    personality: 'competitive',
+    startArea: 'lobby',
+    startPos: [-1.1, 0.55, 1.8],
+    skill: 0.91,
+    aggressiveness: 0,
+    climbDesire: 0.94,
+  },
+  {
+    id: 'npc_chloe_swift',
+    name: 'ChloeSwift',
+    skin: 'girl',
+    skinId: 'violet',
+    showHalo: true,
+    personality: 'competitive',
+    startArea: 'lobby',
+    startPos: [1.9, 0.55, 2.2],
+    skill: 0.86,
+    aggressiveness: 0,
+    climbDesire: 0.92,
+  },
+  {
+    id: 'npc_toby_climb',
+    name: 'TobyClimb',
+    skin: 'boy',
+    skinId: 'classic',
+    showHalo: false,
+    personality: 'competitive',
+    startArea: 'lobby',
+    startPos: [-3.1, 0.55, 0.6],
+    skill: 0.83,
+    aggressiveness: 0,
+    climbDesire: 0.9,
+  },
+  {
+    id: 'npc_alex_bolt',
+    name: 'AlexBolt',
+    skin: 'boy',
+    skinId: 'gold',
+    showHalo: true,
+    personality: 'competitive',
+    startArea: 'lobby',
+    startPos: [0.6, 0.55, -1.2],
+    skill: 0.92,
+    aggressiveness: 0,
+    climbDesire: 0.95,
+  },
+
+  // Explorers (randomly decide to climb optional routes OR inspect Lobby / Hall of Fame / Shop)
+  {
+    id: 'npc_owen_drift',
+    name: 'OwenDrift',
+    skin: 'boy',
+    skinId: 'emerald',
+    showHalo: false,
+    personality: 'explorer',
+    startArea: 'lobby',
+    startPos: [5.4, 0.55, 2.6],
+    skill: 0.78,
+    aggressiveness: 0,
+    climbDesire: 0.55,
+  },
+  {
+    id: 'npc_maya_sky',
+    name: 'MayaSky',
+    skin: 'girl',
+    skinId: 'cyber',
+    showHalo: true,
+    personality: 'explorer',
+    startArea: 'lobby',
+    startPos: [-4.6, 0.55, 3.2],
+    skill: 0.8,
+    aggressiveness: 0,
+    climbDesire: 0.52,
+  },
+  {
+    id: 'npc_rami_pulse',
+    name: 'RamiPulse',
+    skin: 'boy',
+    skinId: 'crimson',
+    showHalo: false,
+    personality: 'explorer',
+    startArea: 'lobby',
+    startPos: [3.8, 0.55, -4.4],
+    skill: 0.75,
+    aggressiveness: 0,
+    climbDesire: 0.48,
+  },
+
+  // Social Lobby Regulars (chill, approach politely, occasionally feel like climbing Floor 1-2)
+  {
+    id: 'npc_nora_vibe',
+    name: 'NoraVibe',
+    skin: 'girl',
+    skinId: 'classic',
+    showHalo: true,
+    personality: 'social',
+    startArea: 'lobby',
+    startPos: [-1.4, 0.55, 5.2],
+    skill: 0.72,
+    aggressiveness: 0,
+    climbDesire: 0.28,
+  },
+  {
+    id: 'npc_hana_jump',
+    name: 'HanaJump',
+    skin: 'girl',
+    skinId: 'emerald',
+    showHalo: true,
+    personality: 'social',
+    startArea: 'lobby',
+    startPos: [2.6, 0.55, 4.8],
+    skill: 0.74,
+    aggressiveness: 0,
+    climbDesire: 0.34,
+  },
+  {
+    id: 'npc_sami_pace',
+    name: 'SamiPace',
+    skin: 'boy',
+    skinId: 'violet',
+    showHalo: false,
+    personality: 'social',
+    startArea: 'lobby',
+    startPos: [-3.4, 0.55, 4.4],
+    skill: 0.7,
+    aggressiveness: 0,
+    climbDesire: 0.25,
+  },
+
+  // Playful Slap-Zone Trolls (ONLY ones who initiate slap duels inside Slap Zone!)
   {
     id: 'npc_zack_spark',
     name: 'ZackSpark',
@@ -78,6 +221,7 @@ export const BOT_ROSTER: readonly BotRosterProfile[] = [
     startPos: [-7.4, 0.55, 1.4],
     skill: 0.82,
     aggressiveness: 0.88,
+    climbDesire: 0.22,
   },
   {
     id: 'npc_mina_chaos',
@@ -90,31 +234,18 @@ export const BOT_ROSTER: readonly BotRosterProfile[] = [
     startPos: [courtX + 3.5, 0, -2.5],
     skill: 0.84,
     aggressiveness: 0.92,
+    climbDesire: 0.18,
   },
-  {
-    id: 'npc_owen_drift',
-    name: 'OwenDrift',
-    skin: 'boy',
-    skinId: 'emerald',
-    showHalo: false,
-    personality: 'explorer',
-    startArea: 'lobby',
-    startPos: [5.4, 0.55, 2.6],
-    skill: 0.78,
-    aggressiveness: 0.18,
-  },
-  {
-    id: 'npc_nora_vibe',
-    name: 'NoraVibe',
-    skin: 'girl',
-    skinId: 'classic',
-    showHalo: true,
-    personality: 'social',
-    startArea: 'lobby',
-    startPos: [-1.4, 0.55, 5.2],
-    skill: 0.72,
-    aggressiveness: 0.12,
-  },
+];
+
+/** Default 6-bot core roster (includes all 4 personalities with zero "BOT" labels). */
+export const BOT_ROSTER: readonly BotRosterProfile[] = [
+  BOT_ROSTER_POOL[0], // KaiRunner (competitive)
+  BOT_ROSTER_POOL[1], // LunaLeap (competitive)
+  BOT_ROSTER_POOL[12], // ZackSpark (troll)
+  BOT_ROSTER_POOL[13], // MinaChaos (troll)
+  BOT_ROSTER_POOL[6], // OwenDrift (explorer)
+  BOT_ROSTER_POOL[9], // NoraVibe (social)
 ];
 
 export interface LadderLink {
@@ -360,6 +491,8 @@ export class BotBrain {
   private lastSocialTargetId: string | null = null;
   private socialCooldownUntil = 0;
   private zoneSwitchTimer = 0;
+  private moodRerollTimer = 0;
+  private wantsToClimb = false;
   private useSideStepRoute = false;
   private targetPoi: PointOfInterest | null = null;
   private maxClimbFloor = 10;
@@ -393,32 +526,42 @@ export class BotBrain {
     this.lastProgressPos.set(...profile.startPos);
     this.decisionTimer = (seedOffset % 6) * 0.025; // Stagger AI decisions across frames!
     this.zoneSwitchTimer = 24 + this.rand() * 24;
+    this.moodRerollTimer = 14 + this.rand() * 22;
     this.playHopTimer = 2.0 + this.rand() * 3.5;
+
+    // Smart randomized initial desire to climb the tower vs explore Lobby
+    this.wantsToClimb =
+      profile.personality === 'competitive'
+        ? true
+        : this.rand() < profile.climbDesire;
 
     // Initial personality mission
     if (profile.personality === 'competitive') {
       this.state = 'competing';
-      this.navIndex = 1; // Head straight toward Starter Launch Deck!
-      this.useSideStepRoute = profile.name === 'LunaLeap';
+      this.navIndex = 1; // Pure parkour racer: head straight toward Starter Launch Deck!
+      this.useSideStepRoute = profile.name === 'LunaLeap' || this.rand() < 0.25;
       this.maxClimbFloor = 11;
     } else if (profile.personality === 'troll') {
-      this.state = profile.startArea === 'arena' ? 'slapping' : 'exploring';
+      this.state = profile.startArea === 'arena' ? 'slapping' : this.wantsToClimb ? 'following_route' : 'exploring';
+      this.navIndex = this.wantsToClimb ? 1 : 0;
       this.stateDuration = 4 + this.rand() * 4;
       this.targetPoi = this.pickRandom(
         profile.startArea === 'arena' ? ARENA_POIS : LOBBY_POIS
       );
       this.maxClimbFloor = 3;
     } else if (profile.personality === 'explorer') {
-      this.state = 'exploring';
+      this.state = this.wantsToClimb ? 'following_route' : 'exploring';
+      this.navIndex = this.wantsToClimb ? 1 : 0;
       this.stateDuration = 5 + this.rand() * 5;
       this.targetPoi = this.pickRandom(LOBBY_POIS);
-      this.useSideStepRoute = true;
-      this.maxClimbFloor = 4;
+      this.useSideStepRoute = this.rand() < 0.5;
+      this.maxClimbFloor = 2 + Math.floor(this.rand() * 4);
     } else {
-      this.state = 'exploring';
+      this.state = this.wantsToClimb ? 'following_route' : 'exploring';
+      this.navIndex = this.wantsToClimb ? 1 : 0;
       this.stateDuration = 4 + this.rand() * 4;
-      this.targetPoi = LOBBY_POIS[0]; // Admire Hall of Fame / Lobby hub
-      this.maxClimbFloor = 2;
+      this.targetPoi = this.pickRandom(LOBBY_POIS);
+      this.maxClimbFloor = 1 + Math.floor(this.rand() * 2);
     }
   }
 
@@ -526,7 +669,7 @@ export class BotBrain {
         closest = o;
       }
     }
-    if (closest && this.rand() < 0.35 + this.profile.aggressiveness * 0.55) {
+    if (closest && this.profile.aggressiveness > 0 && this.rand() < 0.35 + this.profile.aggressiveness * 0.55) {
       this.retaliateTargetId = closest.id;
       this.retaliateUntil = simTime + 7.5 + this.rand() * 4.0;
     }
@@ -544,10 +687,20 @@ export class BotBrain {
     const p = runner.player;
     const inSlapRoom = arena(runner.pos);
 
-    // Keep Slap Tool equipped ONLY when relevant (inside Slap Room or heading to slap)
-    if (inSlapRoom && (this.profile.personality === 'troll' || this.retaliateTargetId)) {
+    // Periodically re-roll dynamic climb mood so bots organically change their mind about climbing vs chilling!
+    this.moodRerollTimer -= dt;
+    if (this.moodRerollTimer <= 0) {
+      this.moodRerollTimer = 16 + this.rand() * 24;
+      this.wantsToClimb =
+        this.profile.personality === 'competitive'
+          ? true
+          : this.rand() < this.profile.climbDesire;
+    }
+
+    // Strict non-troll fairness: ONLY troll personalities equip Slap Tool (and ONLY inside Slap Room!)
+    if (inSlapRoom && this.profile.personality === 'troll') {
       if (runner.equipped !== 'slap') runner.equipped = 'slap';
-    } else if (!inSlapRoom && runner.equipped === 'slap') {
+    } else if (runner.equipped === 'slap') {
       runner.equipped = null;
     }
 
@@ -873,42 +1026,38 @@ export class BotBrain {
   private chooseNextLobbyOrClimbAction(runner: Runner, simTime: number): void {
     const roll = this.rand();
     if (this.profile.personality === 'competitive') {
-      // Competitive bots climb almost immediately!
+      // Pure competitive parkour racers NEVER troll — they focus 100% on racing up the tower!
       this.startTowerClimb(runner, 11);
       return;
     }
     if (this.profile.personality === 'troll') {
-      if (roll < 0.62) {
+      if (this.wantsToClimb && roll < 0.35) {
+        this.startTowerClimb(runner, 1 + Math.floor(this.rand() * 2));
+      } else if (roll < 0.72) {
         this.state = 'returning'; // Head to Slap Portal!
         this.stateTimer = 0;
-      } else if (roll < 0.85) {
+      } else {
         this.state = 'exploring';
         this.stateTimer = 0;
         this.stateDuration = 3.5 + this.rand() * 3.0;
         this.targetPoi = this.pickRandom(LOBBY_POIS);
-      } else {
-        this.startTowerClimb(runner, 2);
       }
       return;
     }
     if (this.profile.personality === 'explorer') {
-      if (roll < 0.58) {
+      if (this.wantsToClimb || roll < this.profile.climbDesire) {
         this.startTowerClimb(runner, 2 + Math.floor(this.rand() * 4));
-      } else if (roll < 0.86) {
+      } else {
+        // Explorer stays in Lobby admiring Hall of Fame, Shop & tower base (zero trolling!)
         this.state = 'exploring';
         this.stateTimer = 0;
         this.stateDuration = 4.0 + this.rand() * 3.5;
         this.targetPoi = this.pickRandom(LOBBY_POIS);
-      } else {
-        // Explorer occasionally peeks inside the Slap Zone too!
-        this.state = 'returning';
-        this.stateTimer = 0;
-        this.zoneSwitchTimer = 12 + this.rand() * 8;
       }
       return;
     }
-    // Social personality: mostly explores Lobby & greets players, occasionally climbs Floor 1-2
-    if (roll < 0.28) {
+    // Social personality: mostly chills/socializes in Lobby, occasionally gets a random urge to climb Floor 1-2
+    if (this.wantsToClimb && roll < 0.65) {
       this.startTowerClimb(runner, 1 + Math.floor(this.rand() * 2));
     } else {
       this.state = 'exploring';
