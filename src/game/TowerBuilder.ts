@@ -25,6 +25,7 @@ import { PlatformKit } from './assets/PlatformKit';
 import { buildVictoryFinishArea } from './assets/VictoryFinishBuilder';
 import { buildTowerLightFixtures } from './assets/LightFixtureKit';
 import { buildHallOfFame, type HallOfFameHandle } from './HallOfFameBuilder';
+import { buildAllTimeWallTv, type AllTimeWallTvHandle } from './AllTimeWallTvBuilder';
 import { buildElectricObbyVisuals } from '../social/ElectricObbyBuilder';
 
 export interface DynamicObstacle {
@@ -43,6 +44,7 @@ export interface BuiltTower {
   dynamics: DynamicObstacle[];
   checkpoints: CheckpointPadHandle[];
   hallOfFame: HallOfFameHandle;
+  allTimeWallTv: AllTimeWallTvHandle;
   totalCoins: number;
   updateDynamic: (dt: number, simTime: number) => void;
   stepObstacles: (simTime:number) => void;
@@ -54,7 +56,11 @@ export interface BuiltTower {
     decorativeLevel: 'full' | 'reduced' | 'minimal';
     podiumAnimIntervalSec: number;
   }) => void;
-  updateHallOfFame: (entries: LeaderboardEntry[], status: LeaderboardSourceStatus) => void;
+  updateHallOfFame: (
+    weeklyEntries: LeaderboardEntry[],
+    status: LeaderboardSourceStatus,
+    allTimeEntries?: LeaderboardEntry[]
+  ) => void;
   resetDynamic: () => void;
   resetCollectibles: () => void;
   markCheckpointActivated: (checkpointId: number, floorIndex: number) => void;
@@ -483,10 +489,12 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
   }
 
   // =========================================================================
-  // 2. LOBBY 3D GLOBAL TOP 3 – HALL OF FAME PODIUM
+  // 2. LOBBY 3D WEEKLY TOP 3 PODIUM + ANIMATED ALL-TIME LEGENDS WALL TV
   // =========================================================================
   const hallOfFame = buildHallOfFame(mats);
   floorGroups[0].add(hallOfFame.group);
+  const allTimeWallTv = buildAllTimeWallTv(mats);
+  floorGroups[0].add(allTimeWallTv.group);
   const lobby = buildWindwardLobby(floorGroups[0]);
 
   // =========================================================================
@@ -974,9 +982,10 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
 
   const updateEffects = (dt: number, simTime: number): void => {
     if (realm.world.visible) realm.tick(simTime);
-    // Hall of Fame Lobby animations (only when Lobby visible, throttled on Balanced/Performance)
+    // Hall of Fame Weekly Podium + All-Time Wall TV animations (only when Lobby visible!)
     if (floorGroups[0].visible) {
       lobby.update(simTime);
+      allTimeWallTv.updateAnimation(simTime);
       if (
         podiumAnimIntervalSec <= 0 ||
         simTime - lastPodiumAnimTime >= podiumAnimIntervalSec ||
@@ -1182,10 +1191,12 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
   };
 
   const updateHallOfFame = (
-    entries: LeaderboardEntry[],
-    status: LeaderboardSourceStatus
+    weeklyEntries: LeaderboardEntry[],
+    status: LeaderboardSourceStatus,
+    allTimeEntries?: LeaderboardEntry[]
   ): void => {
-    hallOfFame.updateEntries(entries, status);
+    hallOfFame.updateEntries(weeklyEntries, status);
+    allTimeWallTv.updateEntries(allTimeEntries ?? weeklyEntries, status);
   };
 
   const dispose = (): void => {
@@ -1199,6 +1210,7 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
     checkpointKit.dispose();
     platformKit.dispose();
     hallOfFame.dispose();
+    allTimeWallTv.dispose();
     victoryFinish.dispose();
     electricObby.dispose();
     lightFixtures.dispose();
@@ -1212,6 +1224,7 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
     dynamics,
     checkpoints,
     hallOfFame,
+    allTimeWallTv,
     totalCoins: coinVisuals.length,
     updateDynamic,
     stepObstacles,

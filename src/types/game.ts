@@ -112,6 +112,8 @@ export interface LifetimeStats {
   bestTimeMs: number | null;
 }
 
+export type LeaderboardPeriod = 'weekly' | 'alltime';
+
 export interface LeaderboardEntry {
   id: string;
   playerId?: string;
@@ -124,6 +126,7 @@ export interface LeaderboardEntry {
   skinId: CharacterSkinId;
   characterId?: CharacterId;
   showHalo?: boolean;
+  outfit?: CharacterOutfit;
 }
 
 export type LeaderboardSourceStatus = 'online' | 'offline' | 'loading';

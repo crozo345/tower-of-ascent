@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Economy } from '../economy';
+import { LeaderboardEngine, WEEKLY_WINDOW_MS } from '../verifier';
 import {
   JACKET_STYLES,
   OUTFIT_COLORS,
@@ -147,5 +148,89 @@ describe('Optional Account Registration, Login & Outfit Persistence', () => {
     const weakPass = eco.registerAccount('ValidUser', '123');
     expect(weakPass.ok).toBe(false);
     if (!weakPass.ok) expect(weakPass.error).toBe('weak_password');
+  });
+});
+
+describe('Weekly vs All-Time Leaderboard & Custom Outfit Sync', () => {
+  it('separates Weekly Top 3 (last 7 days) from All-Time Legends and syncs player outfits', () => {
+    const now = Date.parse('2026-12-18T12:00:00Z');
+    const oldMs = now - WEEKLY_WINDOW_MS - 48 * 3600 * 1000; // 9 days ago
+    const recentMs = now - 12 * 3600 * 1000; // 12 hours ago
+
+    const engine = new LeaderboardEngine([], {
+      minFloorDeltaMs: 100,
+      minTotalRunMs: 1000,
+      maxClientDriftMs: 5000,
+    });
+
+    const oldOutfit: CharacterOutfit = {
+      ...getDefaultOutfit('boy'),
+      jacketStyle: 'varsity',
+      jacketColor: '#0ea5e9',
+      shoeStyle: 'runners',
+      shoeColor: '#facc15',
+    };
+
+    // Old All-Time Record (9 days ago) — fastest overall (15s)
+    const rOld = engine.startRun(
+      { playerId: 'player-old-legend', nickname: 'OldLegend', mode: 'checkpoint', characterId: 'boy', outfit: oldOutfit },
+      oldMs
+    );
+    for (let f = 1; f <= 10; f++) {
+      engine.recordFloorProgress({ runId: rOld.runId, runToken: rOld.runToken, floor: f }, oldMs + f * 1500);
+    }
+    const cOld = engine.completeRun(
+      { runId: rOld.runId, runToken: rOld.runToken, clientElapsedMs: 15000, falls: 0, outfit: oldOutfit },
+      oldMs + 15000
+    );
+    expect(cOld.ok).toBe(true);
+
+    // Recent Weekly Run (12 hours ago) — 22s
+    const rWeek = engine.startRun(
+      { playerId: 'player-week-champ', nickname: 'WeekChamp', mode: 'checkpoint', characterId: 'girl', outfit: getDefaultOutfit('girl') },
+      recentMs
+    );
+    for (let f = 1; f <= 10; f++) {
+      engine.recordFloorProgress({ runId: rWeek.runId, runToken: rWeek.runToken, floor: f }, recentMs + f * 2200);
+    }
+    const cWeek = engine.completeRun(
+      { runId: rWeek.runId, runToken: rWeek.runToken, clientElapsedMs: 22000, falls: 1 },
+      recentMs + 22000
+    );
+    expect(cWeek.ok).toBe(true);
+
+    // Weekly Leaderboard ONLY contains WeekChamp (OldLegend is >7 days old)
+    const weekly = engine.getLeaderboard('checkpoint', 10, 'weekly', now);
+    expect(weekly.map((e) => e.nickname)).toEqual(['WeekChamp']);
+
+    // All-Time Leaderboard contains BOTH, ranked fastest first!
+    const allTime = engine.getLeaderboard('checkpoint', 10, 'alltime', now);
+    expect(allTime.map((e) => e.nickname)).toEqual(['OldLegend', 'WeekChamp']);
+    expect(allTime[0].outfit?.jacketStyle).toBe('varsity');
+
+    // Syncing a new custom outfit updates the leaderboard record immediately!
+    const nextOutfit: CharacterOutfit = {
+      ...getDefaultOutfit('girl'),
+      tshirtStyle: 'graphic',
+      tshirtColor: '#14b8a6',
+      jacketStyle: 'hoodie',
+      jacketColor: '#7c3aed',
+      bottomType: 'shorts',
+      shortsStyle: 'cargo',
+      shortsColor: '#1e293b',
+      shoeStyle: 'hightops',
+      shoeColor: '#facc15',
+    };
+    const sync = engine.syncPlayerProfile({
+      playerId: 'player-week-champ',
+      nickname: 'WeekChamp',
+      characterId: 'girl',
+      outfit: nextOutfit,
+    });
+    expect(sync.ok).toBe(true);
+    expect(sync.updated).toBe(1);
+
+    const refreshedWeekly = engine.getLeaderboard('checkpoint', 10, 'weekly', now);
+    expect(refreshedWeekly[0].outfit).toEqual(nextOutfit);
   });
 });

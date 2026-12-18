@@ -20,82 +20,41 @@ export interface OutfitVisualController {
   dispose: () => void;
 }
 
-function makeTeeFrontTexture(style: TShirtStyle, baseHex: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
+/**
+ * Creates a smooth, sculpted rounded-box BufferGeometry (centered at 0,0,0)
+ * so every garment piece looks genuinely tailored instead of sharp raw cubes.
+ */
+function createRoundedBoxGeo(
+  width: number,
+  height: number,
+  depth: number,
+  radius = 0.045,
+  bevelSegments = 3
+): THREE.BufferGeometry {
+  const r = Math.min(radius, width * 0.38, height * 0.38, depth * 0.38);
+  const w = Math.max(0.01, width - r * 2);
+  const h = Math.max(0.01, height - r * 2);
+  const d = Math.max(0.01, depth - r * 2);
 
-  // Base fabric fill
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 256, 256);
+  const shape = new THREE.Shape();
+  const hw = w / 2;
+  const hh = h / 2;
+  shape.moveTo(-hw, -hh);
+  shape.lineTo(hw, -hh);
+  shape.lineTo(hw, hh);
+  shape.lineTo(-hw, hh);
+  shape.closePath();
 
-  // Subtle fabric shading top-to-bottom
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, 'rgba(255,255,255,0.12)');
-  grad.addColorStop(0.55, 'rgba(255,255,255,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.18)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  const isLight = isLightHex(baseHex);
-  const contrast = isLight ? '#1e293b' : '#f8fafc';
-  const accent = baseHex.toLowerCase() === '#dc2626' ? '#fbbf24' : '#ef4444';
-
-  // Crew / V-neck collar line at top
-  ctx.fillStyle = '#f4f0eb';
-  ctx.beginPath();
-  if (style === 'vneck') {
-    ctx.moveTo(86, 0);
-    ctx.lineTo(128, 44);
-    ctx.lineTo(170, 0);
-  } else {
-    ctx.arc(128, 0, 42, 0, Math.PI);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.strokeStyle = contrast;
-  ctx.lineWidth = 5;
-  ctx.stroke();
-
-  if (style === 'stripe') {
-    ctx.fillStyle = contrast;
-    ctx.fillRect(0, 88, 256, 36);
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 128, 256, 12);
-  } else if (style === 'vneck') {
-    // Pro jersey vertical center panels + chest number stripe
-    ctx.fillStyle = contrast;
-    ctx.globalAlpha = 0.18;
-    ctx.fillRect(0, 0, 38, 256);
-    ctx.fillRect(218, 0, 38, 256);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = contrast;
-    ctx.fillRect(62, 108, 132, 10);
-    ctx.fillStyle = accent;
-    ctx.fillRect(88, 126, 80, 7);
-  } else if (style === 'graphic') {
-    // Crisp geometric mountain / summit chevron emblem
-    ctx.fillStyle = contrast;
-    ctx.beginPath();
-    ctx.moveTo(128, 72);
-    ctx.lineTo(176, 152);
-    ctx.lineTo(80, 152);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.moveTo(128, 96);
-    ctx.lineTo(154, 144);
-    ctx.lineTo(102, 144);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: d,
+    bevelEnabled: true,
+    bevelThickness: r,
+    bevelSize: r,
+    bevelSegments,
+    curveSegments: 6,
+  });
+  geo.center();
+  return geo;
 }
 
 function isLightHex(hex: string): boolean {
@@ -103,17 +62,263 @@ function isLightHex(hex: string): boolean {
   const r = (n >> 16) & 255;
   const g = (n >> 8) & 255;
   const b = n & 255;
-  return r * 0.299 + g * 0.587 + b * 0.114 > 175;
+  return r * 0.299 + g * 0.587 + b * 0.114 > 170;
+}
+
+function shadeHex(hex: string, factor: number): string {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clamp(((n >> 16) & 255) * factor);
+  const g = clamp(((n >> 8) & 255) * factor);
+  const b = clamp((n & 255) * factor);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
 
 /**
- * Attaches a real, sculpted, joint-articulated modular 3D clothing layer onto an existing
- * Leo/Maya `CharacterRig` without altering face, hair, gloves, proportions, or animations!
+ * Shared procedural fabric weave micro-texture (cached once globally!)
+ * Gives clothes crisp tactile woven cotton / nylon / denim depth with zero GPU bloat.
+ */
+let sharedFabricWeaveTex: THREE.CanvasTexture | null = null;
+function getFabricWeaveTexture(): THREE.CanvasTexture {
+  if (sharedFabricWeaveTex) return sharedFabricWeaveTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#efefef';
+  ctx.fillRect(0, 0, 128, 128);
+  // Diagonal twill & cross-stitch fabric weave
+  for (let y = 0; y < 128; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.06)';
+    ctx.fillRect(0, y, 128, 2);
+  }
+  for (let x = 0; x < 128; x += 4) {
+    ctx.fillStyle = x % 8 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.05)';
+    ctx.fillRect(x, 0, 2, 128);
+  }
+  // Subtle tailored vertical seam line
+  ctx.strokeStyle = 'rgba(15,23,42,0.12)';
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(64, 0);
+  ctx.lineTo(64, 128);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  sharedFabricWeaveTex = tex;
+  return tex;
+}
+
+/**
+ * High-resolution 512x512 procedural front T-Shirt texture with woven cotton grain,
+ * stitched collar, tailored shading, and detailed chest graphics.
+ */
+function makeTeeFrontTexture(style: TShirtStyle, baseHex: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  // Base cotton fill + subtle sculpted chest shading
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Micro cotton weave grain
+  for (let y = 0; y < 512; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.035)';
+    ctx.fillRect(0, y, 512, 3);
+  }
+
+  // Soft studio fold & chest contour shading
+  const shade = ctx.createLinearGradient(0, 0, 0, 512);
+  shade.addColorStop(0, 'rgba(255,255,255,0.16)');
+  shade.addColorStop(0.35, 'rgba(255,255,255,0.04)');
+  shade.addColorStop(0.75, 'rgba(0,0,0,0.08)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.22)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const sideContour = ctx.createLinearGradient(0, 0, 512, 0);
+  sideContour.addColorStop(0, 'rgba(0,0,0,0.16)');
+  sideContour.addColorStop(0.18, 'rgba(0,0,0,0)');
+  sideContour.addColorStop(0.82, 'rgba(0,0,0,0)');
+  sideContour.addColorStop(1, 'rgba(0,0,0,0.16)');
+  ctx.fillStyle = sideContour;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const isLight = isLightHex(baseHex);
+  const contrast = isLight ? '#10305d' : '#f8fafc';
+  const accent =
+    baseHex.toLowerCase() === '#facc15' || baseHex.toLowerCase() === '#ca8a04'
+      ? '#0ea5e9'
+      : '#ffda57';
+  const subAccent = baseHex.toLowerCase() === '#0ea5e9' ? '#ffda57' : '#38bdf8';
+
+  // Sculpted Crew or V-Neck collar neckline with ribbed trim & double stitch
+  ctx.save();
+  ctx.beginPath();
+  if (style === 'vneck') {
+    ctx.moveTo(166, 0);
+    ctx.lineTo(256, 98);
+    ctx.lineTo(346, 0);
+  } else {
+    ctx.arc(256, 0, 86, 0, Math.PI);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#f2dcd0';
+  ctx.fill();
+  ctx.lineWidth = 18;
+  ctx.strokeStyle = shadeHex(baseHex, isLight ? 0.86 : 1.18);
+  ctx.stroke();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = contrast;
+  ctx.stroke();
+  ctx.restore();
+
+  if (style === 'classic') {
+    // Tailored chest pocket with contrast stitch trim + subtle hem stitch
+    const px = 304;
+    const py = 158;
+    ctx.fillStyle = shadeHex(baseHex, isLight ? 0.92 : 1.15);
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + 92, py);
+    ctx.lineTo(px + 92, py + 76);
+    ctx.lineTo(px + 46, py + 96);
+    ctx.lineTo(px, py + 76);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = contrast;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 4;
+    ctx.setLineDash([8, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    // Pocket top accent piping
+    ctx.fillStyle = accent;
+    ctx.fillRect(px, py, 92, 10);
+  } else if (style === 'stripe') {
+    // Dual bold racing chest bands + chevron tick marks
+    ctx.fillStyle = contrast;
+    ctx.fillRect(0, 174, 512, 62);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 246, 512, 24);
+    ctx.fillStyle = subAccent;
+    ctx.fillRect(0, 158, 512, 10);
+    // Glossy center highlight on stripe
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(0, 174, 512, 14);
+  } else if (style === 'vneck') {
+    // Pro Championship Jersey: mesh side panels, shoulder trim & bold "01" chest print
+    ctx.fillStyle = contrast;
+    ctx.globalAlpha = 0.16;
+    ctx.fillRect(0, 0, 74, 512);
+    ctx.fillRect(438, 0, 74, 512);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = accent;
+    ctx.fillRect(74, 0, 10, 512);
+    ctx.fillRect(428, 0, 10, 512);
+
+    // Bold jersey number "01"
+    ctx.font = '900 148px "Space Grotesk", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = isLight ? '#ffffff' : '#0f172a';
+    ctx.strokeText('01', 256, 268);
+    ctx.fillStyle = contrast;
+    ctx.fillText('01', 256, 268);
+
+    // Underscore bar
+    ctx.fillStyle = accent;
+    ctx.fillRect(166, 344, 180, 14);
+  } else if (style === 'graphic') {
+    // Layered Winged Summit Emblem (Tower of Ascent signature badge!)
+    ctx.save();
+    ctx.translate(256, 252);
+
+    // Outer hexagonal shield frame
+    ctx.beginPath();
+    ctx.moveTo(0, -106);
+    ctx.lineTo(94, -52);
+    ctx.lineTo(94, 52);
+    ctx.lineTo(0, 106);
+    ctx.lineTo(-94, 52);
+    ctx.lineTo(-94, -52);
+    ctx.closePath();
+    ctx.fillStyle = isLight ? '#0f2954' : '#0a2044';
+    ctx.fill();
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    // Stylized wings left/right
+    ctx.fillStyle = subAccent;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(s * 92, -16);
+      ctx.lineTo(s * 168, -46);
+      ctx.lineTo(s * 144, 4);
+      ctx.lineTo(s * 92, 18);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Twin peaks inside shield
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -64);
+    ctx.lineTo(58, 44);
+    ctx.lineTo(-58, 44);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(36, 44);
+    ctx.lineTo(-36, 44);
+    ctx.closePath();
+    ctx.fill();
+
+    // Star apex
+    ctx.fillStyle = '#ffdf57';
+    ctx.beginPath();
+    ctx.arc(0, -78, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Bottom hem double stitch
+  ctx.strokeStyle = 'rgba(0,0,0,0.24)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.moveTo(0, 486);
+  ctx.lineTo(512, 486);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Attaches a sculpted, tailored, multi-layered modular 3D clothing system onto Leo/Maya
+ * without altering face, hair, gloves, proportions, or animations!
  */
 export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVisualController {
   const disposables: Array<{ dispose: () => void }> = [];
   const addedNodes: THREE.Object3D[] = [];
   let teeTex: THREE.CanvasTexture | null = null;
+
+  const weaveTex = getFabricWeaveTexture();
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     disposables.push(g);
@@ -125,21 +330,30 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
     return m;
   };
 
-  const wScale = anchors.isGirl ? 0.91 : 1.0;
+  const wScale = anchors.isGirl ? 0.92 : 1.0;
 
-  // Shared materials dynamically recolored on every selection
-  const skinMat = trackMat({ color: '#f4dfd0', roughness: 0.42, metalness: 0.02 });
-  const teeSideMat = trackMat({ color: '#f8fafc', roughness: 0.62, metalness: 0.04 });
-  const teeFrontMat = trackMat({ color: '#ffffff', roughness: 0.58, metalness: 0.04 });
-  const jacketMat = trackMat({ color: '#dc2626', roughness: 0.56, metalness: 0.08 });
-  const sleeveMat = trackMat({ color: '#dc2626', roughness: 0.56, metalness: 0.08 });
-  const cuffMat = trackMat({ color: '#1e293b', roughness: 0.65, metalness: 0.06 });
-  const bottomMat = trackMat({ color: '#1e293b', roughness: 0.72, metalness: 0.04 });
-  const bottomStripeMat = trackMat({ color: '#f8fafc', roughness: 0.5, metalness: 0.05 });
-  const sockMat = trackMat({ color: '#f1f5f9', roughness: 0.7, metalness: 0.02 });
-  const shoeMat = trackMat({ color: '#dc2626', roughness: 0.42, metalness: 0.1 });
-  const soleMat = trackMat({ color: '#f8fafc', roughness: 0.36, metalness: 0.06 });
-  const shoeAccentMat = trackMat({ color: '#f8fafc', roughness: 0.35, metalness: 0.1 });
+  // Tailored PBR Materials with subtle woven texture & metallic hardware
+  const skinMat = trackMat({ color: '#f3d8c6', roughness: 0.44, metalness: 0.02 });
+  const teeSideMat = trackMat({ color: '#f8fafc', map: weaveTex, roughness: 0.64, metalness: 0.03 });
+  const teeFrontMat = trackMat({ color: '#ffffff', roughness: 0.56, metalness: 0.03 });
+  const jacketMat = trackMat({ color: '#2563eb', map: weaveTex, roughness: 0.52, metalness: 0.08 });
+  const jacketDarkMat = trackMat({ color: '#17386e', map: weaveTex, roughness: 0.62, metalness: 0.06 });
+  const sleeveMat = trackMat({ color: '#2563eb', map: weaveTex, roughness: 0.52, metalness: 0.08 });
+  const cuffMat = trackMat({ color: '#0f2547', roughness: 0.68, metalness: 0.04 });
+  const trimStripeMat = trackMat({ color: '#f8fafc', roughness: 0.42, metalness: 0.05 });
+  const metalMat = trackMat({ color: '#e2e8f0', roughness: 0.24, metalness: 0.88 });
+  const goldMetalMat = trackMat({ color: '#fbbf24', roughness: 0.26, metalness: 0.85 });
+  const cordMat = trackMat({ color: '#f8fafc', roughness: 0.55, metalness: 0.04 });
+  const bottomMat = trackMat({ color: '#1e293b', map: weaveTex, roughness: 0.7, metalness: 0.04 });
+  const bottomAccentMat = trackMat({ color: '#0f172a', roughness: 0.65, metalness: 0.05 });
+  const bottomStripeMat = trackMat({ color: '#f8fafc', roughness: 0.45, metalness: 0.05 });
+  const sockMat = trackMat({ color: '#f8fafc', roughness: 0.72, metalness: 0.02 });
+  const shoeMat = trackMat({ color: '#0ea5e9', roughness: 0.38, metalness: 0.12 });
+  const shoeDarkMat = trackMat({ color: '#0c2340', roughness: 0.5, metalness: 0.1 });
+  const soleMat = trackMat({ color: '#f8fafc', roughness: 0.34, metalness: 0.04 });
+  const treadMat = trackMat({ color: '#1e293b', roughness: 0.78, metalness: 0.04 });
+  const laceMat = trackMat({ color: '#ffffff', roughness: 0.55, metalness: 0.02 });
+  const shoeAccentMat = trackMat({ color: '#ffda57', roughness: 0.32, metalness: 0.16 });
 
   const addTo = (parent: THREE.Object3D, obj: THREE.Object3D): void => {
     parent.add(obj);
@@ -147,94 +361,227 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
   };
 
   // =========================================================================
-  // 1. TORSO: T-Shirt + Open/Pullover Jacket Panels + Sculpted Hoodie Hood
+  // 1. SCULPTED TORSO: Tailored T-Shirt + Collar + Layered Jackets
   // =========================================================================
   const torsoGroup = new THREE.Group();
   torsoGroup.name = 'CustomTorsoLayer';
   addTo(anchors.torso, torsoGroup);
 
-  // Inner fitted T-shirt torso (material array puts graphic canvas strictly on +Z front!)
-  const teeGeo = trackGeo(new THREE.BoxGeometry(0.56 * wScale, 0.63, 0.30));
-  const teeMesh = new THREE.Mesh(teeGeo, [
-    teeSideMat,
-    teeSideMat,
-    teeSideMat,
-    teeSideMat,
-    teeFrontMat, // +Z front
-    teeSideMat,
-  ]);
-  teeMesh.position.set(0, 0.33, 0);
-  teeMesh.castShadow = true;
-  teeMesh.receiveShadow = true;
-  torsoGroup.add(teeMesh);
+  // Subtle neck skin cylinder bridging head & collar cleanly
+  const neckMesh = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.115, 0.125, 0.14, 14)),
+    skinMat
+  );
+  neckMesh.position.set(0, 0.66, 0);
+  torsoGroup.add(neckMesh);
 
-  // Jacket group (open front panels + back panel + collar + hood + vest ribs)
+  // Sculpted rounded T-shirt torso core
+  const teeBodyMesh = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.56 * wScale, 0.64, 0.31, 0.055, 3)),
+    teeSideMat
+  );
+  teeBodyMesh.position.set(0, 0.33, 0);
+  teeBodyMesh.castShadow = true;
+  teeBodyMesh.receiveShadow = true;
+  torsoGroup.add(teeBodyMesh);
+
+  // Crisp front curved graphic print panel sitting flush on the chest (+Z)
+  const teeFrontPlane = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.47 * wScale, 0.56)),
+    teeFrontMat
+  );
+  teeFrontPlane.position.set(0, 0.335, 0.158);
+  torsoGroup.add(teeFrontPlane);
+
+  // Sculpted ribbed crew collar ring around neck
+  const teeCollarRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.145, 0.024, 8, 18)),
+    teeSideMat
+  );
+  teeCollarRing.rotation.x = Math.PI / 2;
+  teeCollarRing.scale.set(1.05, 0.9, 1);
+  teeCollarRing.position.set(0, 0.64, 0.01);
+  torsoGroup.add(teeCollarRing);
+
+  // -------------------------------------------------------------------------
+  // JACKET GROUP (Bomber / Hoodie / Varsity / Puffer Vest)
+  // -------------------------------------------------------------------------
   const jacketGroup = new THREE.Group();
   torsoGroup.add(jacketGroup);
 
-  const jBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.60 * wScale, 0.61, 0.17)), jacketMat);
-  jBack.position.set(0, 0.33, -0.09);
+  // Sculpted rounded back & open side lapels
+  const jBack = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.61 * wScale, 0.62, 0.19, 0.05, 3)),
+    jacketMat
+  );
+  jBack.position.set(0, 0.33, -0.095);
   jBack.castShadow = true;
   jacketGroup.add(jBack);
 
-  const jSideL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18 * wScale, 0.61, 0.34)), jacketMat);
-  jSideL.position.set(-0.22 * wScale, 0.33, 0);
+  const jSideL = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.20 * wScale, 0.62, 0.355, 0.045, 3)),
+    jacketMat
+  );
+  jSideL.position.set(-0.22 * wScale, 0.33, 0.0);
   jSideL.castShadow = true;
   jacketGroup.add(jSideL);
 
-  const jSideR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18 * wScale, 0.61, 0.34)), jacketMat);
-  jSideR.position.set(0.22 * wScale, 0.33, 0);
+  const jSideR = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.20 * wScale, 0.62, 0.355, 0.045, 3)),
+    jacketMat
+  );
+  jSideR.position.set(0.22 * wScale, 0.33, 0.0);
   jSideR.castShadow = true;
   jacketGroup.add(jSideR);
 
-  // Raised jacket collar framing the neck cleanly
-  const jCollar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46 * wScale, 0.10, 0.33)), jacketMat);
-  jCollar.position.set(0, 0.64, -0.02);
+  // Sculpted stand-up ribbed jacket collar
+  const jCollar = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.22 * wScale, 0.24 * wScale, 0.11, 18, 1, true, Math.PI * 0.22, Math.PI * 1.56)),
+    cuffMat
+  );
+  jCollar.material = cuffMat;
+  jCollar.position.set(0, 0.64, -0.01);
   jacketGroup.add(jCollar);
 
-  // Bottom hem band
-  const jHem = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.61 * wScale, 0.08, 0.345)), cuffMat);
-  jHem.position.set(0, 0.04, 0);
+  // Ribbed waist hem band + accent trim stripe
+  const jHem = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.62 * wScale, 0.085, 0.365, 0.025, 2)),
+    cuffMat
+  );
+  jHem.position.set(0, 0.045, 0);
   jacketGroup.add(jHem);
 
-  // Hoodie front closed panel + kangaroo pocket + 3D back hood
-  const hoodieFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28 * wScale, 0.54, 0.05)), jacketMat);
-  hoodieFront.position.set(0, 0.31, 0.155);
-  jacketGroup.add(hoodieFront);
+  const jHemStripe = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.628 * wScale, 0.022, 0.372, 0.008, 1)),
+    trimStripeMat
+  );
+  jHemStripe.position.set(0, 0.048, 0);
+  jacketGroup.add(jHemStripe);
 
-  const hoodiePocket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38 * wScale, 0.18, 0.06)), cuffMat);
-  hoodiePocket.position.set(0, 0.16, 0.168);
-  jacketGroup.add(hoodiePocket);
+  // BOMBER / VEST Metallic Zipper Rails + Pull Tab
+  const zipperGroup = new THREE.Group();
+  const zipRailGeo = trackGeo(new THREE.BoxGeometry(0.02, 0.53, 0.018));
+  for (const sx of [-1, 1]) {
+    const rail = new THREE.Mesh(zipRailGeo, metalMat);
+    rail.position.set(sx * 0.118 * wScale, 0.34, 0.176);
+    zipperGroup.add(rail);
+  }
+  const zipPull = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.028, 0.05, 0.024)), goldMetalMat);
+  zipPull.position.set(0.118 * wScale, 0.52, 0.184);
+  zipperGroup.add(zipPull);
+  jacketGroup.add(zipperGroup);
 
-  const hoodBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.44 * wScale, 0.22, 0.18)), jacketMat);
-  hoodBack.position.set(0, 0.60, -0.20);
-  hoodBack.rotation.x = 0.22;
-  hoodBack.castShadow = true;
-  jacketGroup.add(hoodBack);
+  // PARKOUR HOODIE: Closed Sculpted Chest, Kangaroo Pocket, Drawstrings + Aglets, Draped 3D Hood!
+  const hoodieGroup = new THREE.Group();
+  const hoodieFront = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.32 * wScale, 0.56, 0.08, 0.03, 2)),
+    jacketMat
+  );
+  hoodieFront.position.set(0, 0.33, 0.145);
+  hoodieGroup.add(hoodieFront);
 
-  // Puffer vest horizontal stitched baffles
+  // Sculpted Kangaroo front pouch + darker inner opening edges
+  const kangarooPocket = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.40 * wScale, 0.185, 0.065, 0.025, 2)),
+    jacketDarkMat
+  );
+  kangarooPocket.position.set(0, 0.18, 0.175);
+  hoodieGroup.add(kangarooPocket);
+
+  const pocketTrim = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.36 * wScale, 0.018, 0.02)),
+    trimStripeMat
+  );
+  pocketTrim.position.set(0, 0.265, 0.205);
+  hoodieGroup.add(pocketTrim);
+
+  // Twin 3D drawstring cords with metallic aglets hanging down chest
+  const cordGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8));
+  const agletGeo = trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.036, 8));
+  for (const sx of [-1, 1]) {
+    const cord = new THREE.Mesh(cordGeo, cordMat);
+    cord.position.set(sx * 0.065 * wScale, 0.50, 0.192);
+    cord.rotation.z = sx * 0.05;
+    hoodieGroup.add(cord);
+    const aglet = new THREE.Mesh(agletGeo, metalMat);
+    aglet.position.set(sx * 0.072 * wScale, 0.385, 0.194);
+    hoodieGroup.add(aglet);
+  }
+
+  // Sculpted multi-layered draped 3D back hood
+  const hoodOuter = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.45 * wScale, 0.24, 0.22, 0.075, 3)),
+    jacketMat
+  );
+  hoodOuter.position.set(0, 0.59, -0.22);
+  hoodOuter.rotation.x = 0.26;
+  hoodOuter.castShadow = true;
+  hoodieGroup.add(hoodOuter);
+
+  const hoodInner = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.36 * wScale, 0.17, 0.12, 0.045, 2)),
+    jacketDarkMat
+  );
+  hoodInner.position.set(0, 0.62, -0.17);
+  hoodInner.rotation.x = 0.26;
+  hoodieGroup.add(hoodInner);
+  jacketGroup.add(hoodieGroup);
+
+  // VARSITY JACKET: Snap-Button Placket + Letterman Chest Crest Patch
+  const varsityGroup = new THREE.Group();
+  const varsityPlacket = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.28 * wScale, 0.55, 0.06, 0.02, 2)),
+    jacketMat
+  );
+  varsityPlacket.position.set(0, 0.33, 0.15);
+  varsityGroup.add(varsityPlacket);
+
+  const snapGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.016, 10));
+  snapGeo.rotateX(Math.PI / 2);
+  for (const sy of [0.16, 0.26, 0.36, 0.46, 0.55]) {
+    const snap = new THREE.Mesh(snapGeo, metalMat);
+    snap.position.set(0, sy, 0.184);
+    varsityGroup.add(snap);
+  }
+  // Embroidered left-chest varsity badge patch
+  const letterPatch = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.11, 0.12, 0.018, 0.015, 2)),
+    goldMetalMat
+  );
+  letterPatch.position.set(0.16 * wScale, 0.45, 0.182);
+  varsityGroup.add(letterPatch);
+  jacketGroup.add(varsityGroup);
+
+  // PUFFER VEST: Sculpted rounded quilted horizontal baffles
   const vestRibs = new THREE.Group();
-  for (const ry of [0.22, 0.36, 0.50]) {
-    const rib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62 * wScale, 0.03, 0.355)), cuffMat);
-    rib.position.set(0, ry, 0);
-    vestRibs.add(rib);
+  for (const ry of [0.17, 0.29, 0.41, 0.53]) {
+    const baffle = new THREE.Mesh(
+      trackGeo(createRoundedBoxGeo(0.635 * wScale, 0.095, 0.375, 0.042, 3)),
+      jacketMat
+    );
+    baffle.position.set(0, ry, 0);
+    baffle.castShadow = true;
+    vestRibs.add(baffle);
   }
   jacketGroup.add(vestRibs);
 
   // =========================================================================
-  // 2. ARMS / SLEEVES (T-Shirt Short Sleeves + Skin vs Full Jacket Sleeves)
+  // 2. ARMS / SLEEVES (Sculpted Rounded Sleeves, Ribbed Striped Cuffs & Zip Pocket)
   // =========================================================================
-  const sleeveGeoLong = trackGeo(new THREE.BoxGeometry(0.22, 0.33, 0.22));
-  const sleeveGeoShort = trackGeo(new THREE.BoxGeometry(0.225, 0.17, 0.225));
-  const armSkinGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.22, 0.18));
-  const cuffGeo = trackGeo(new THREE.BoxGeometry(0.23, 0.06, 0.23));
+  const sleeveGeoLong = trackGeo(createRoundedBoxGeo(0.23, 0.34, 0.23, 0.055, 3));
+  const sleeveGeoShort = trackGeo(createRoundedBoxGeo(0.235, 0.18, 0.235, 0.05, 3));
+  const armSkinGeo = trackGeo(new THREE.CylinderGeometry(0.082, 0.076, 0.24, 12));
+  const cuffGeo = trackGeo(createRoundedBoxGeo(0.238, 0.068, 0.238, 0.025, 2));
+  const cuffStripeGeo = trackGeo(createRoundedBoxGeo(0.244, 0.018, 0.244, 0.008, 1));
+  const sleevePocketGeo = trackGeo(createRoundedBoxGeo(0.036, 0.11, 0.09, 0.012, 2));
 
   const longSleeves: THREE.Mesh[] = [];
   const shortSleeves: THREE.Mesh[] = [];
   const bareArms: THREE.Mesh[] = [];
-  const sleeveCuffs: THREE.Mesh[] = [];
+  const sleeveCuffs: THREE.Group[] = [];
+  const bomberSleevePockets: THREE.Mesh[] = [];
 
-  for (const shoulder of [anchors.leftShoulder, anchors.rightShoulder]) {
+  for (const [idx, shoulder] of [anchors.leftShoulder, anchors.rightShoulder].entries()) {
     const g = new THREE.Group();
     addTo(shoulder, g);
 
@@ -244,55 +591,109 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
     g.add(longSl);
     longSleeves.push(longSl);
 
+    const cuffGrp = new THREE.Group();
     const cuff = new THREE.Mesh(cuffGeo, cuffMat);
-    cuff.position.set(0, -0.29, 0);
-    g.add(cuff);
-    sleeveCuffs.push(cuff);
+    cuff.position.set(0, -0.295, 0);
+    const cuffLine = new THREE.Mesh(cuffStripeGeo, trimStripeMat);
+    cuffLine.position.set(0, -0.295, 0);
+    cuffGrp.add(cuff, cuffLine);
+    g.add(cuffGrp);
+    sleeveCuffs.push(cuffGrp);
+
+    // Bomber utility zip pocket on left upper arm
+    if (idx === 0) {
+      const sp = new THREE.Mesh(sleevePocketGeo, jacketDarkMat);
+      sp.position.set(-0.115, -0.12, 0);
+      g.add(sp);
+      bomberSleevePockets.push(sp);
+    }
 
     const shortSl = new THREE.Mesh(sleeveGeoShort, teeSideMat);
-    shortSl.position.set(0, -0.075, 0);
+    shortSl.position.set(0, -0.08, 0);
     shortSl.castShadow = true;
     g.add(shortSl);
     shortSleeves.push(shortSl);
 
     const bare = new THREE.Mesh(armSkinGeo, skinMat);
-    bare.position.set(0, -0.21, 0);
+    bare.position.set(0, -0.215, 0);
     bare.castShadow = true;
     g.add(bare);
     bareArms.push(bare);
   }
 
   // =========================================================================
-  // 3. HIPS, SHORTS & PANTS + LOWER LEGS & SHOES
+  // 3. HIPS, WAISTBAND (Belt Buckle / Drawstring), SHORTS & PANTS + SCULPTED SHOES
   // =========================================================================
-  // Waistband connecting both hips seamlessly
-  const waistBand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55 * wScale, 0.14, 0.29)), bottomMat);
-  waistBand.position.set(0, 0.02, 0);
+  const waistBand = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.56 * wScale, 0.15, 0.31, 0.04, 3)),
+    bottomMat
+  );
+  waistBand.position.set(0, 0.025, 0);
   addTo(anchors.hips, waistBand);
 
-  const thighGeo = trackGeo(new THREE.BoxGeometry(0.23, 0.35, 0.24));
-  const pocketGeo = trackGeo(new THREE.BoxGeometry(0.05, 0.14, 0.14));
-  const thighStripeGeo = trackGeo(new THREE.BoxGeometry(0.03, 0.33, 0.05));
-  const lowerPantsGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.26, 0.23));
-  const lowerSkinGeo = trackGeo(new THREE.BoxGeometry(0.175, 0.22, 0.18));
-  const sockGeo = trackGeo(new THREE.BoxGeometry(0.19, 0.10, 0.195));
-  const joggerCuffGeo = trackGeo(new THREE.BoxGeometry(0.23, 0.06, 0.235));
-  const shinStripeGeo = trackGeo(new THREE.BoxGeometry(0.03, 0.24, 0.05));
+  // Belt + Metallic Buckle (Jeans / Cargo Pants)
+  const beltGroup = new THREE.Group();
+  const beltStrap = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.58 * wScale, 0.052, 0.326, 0.012, 2)),
+    treadMat
+  );
+  beltStrap.position.set(0, 0.055, 0);
+  const beltBuckle = new THREE.Mesh(
+    trackGeo(createRoundedBoxGeo(0.11, 0.068, 0.032, 0.01, 2)),
+    metalMat
+  );
+  beltBuckle.position.set(0, 0.055, 0.162);
+  beltGroup.add(beltStrap, beltBuckle);
+  addTo(anchors.hips, beltGroup);
 
-  // Shoes
-  const shoeBodyGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.13, 0.33));
-  const shoeSoleGeo = trackGeo(new THREE.BoxGeometry(0.255, 0.055, 0.35));
-  const shoeCollarGeo = trackGeo(new THREE.BoxGeometry(0.23, 0.09, 0.24));
-  const shoeAccentGeo = trackGeo(new THREE.BoxGeometry(0.25, 0.04, 0.16));
+  // Waist Drawstring Tie (Joggers / Track / Shorts)
+  const waistCordGroup = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const wc = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.01, 0.01, 0.12, 8)), cordMat);
+    wc.position.set(sx * 0.04, 0.005, 0.162);
+    wc.rotation.z = sx * 0.18;
+    waistCordGroup.add(wc);
+  }
+  addTo(anchors.hips, waistCordGroup);
 
-  const cargoPockets: THREE.Mesh[] = [];
-  const sideStripes: THREE.Mesh[] = [];
+  // Sculpted leg geometries
+  const thighGeo = trackGeo(createRoundedBoxGeo(0.24, 0.36, 0.25, 0.055, 3));
+  const cargoPocketGeo = trackGeo(createRoundedBoxGeo(0.055, 0.15, 0.155, 0.016, 2));
+  const cargoFlapGeo = trackGeo(createRoundedBoxGeo(0.062, 0.045, 0.16, 0.012, 2));
+  const thighStripeGeo = trackGeo(new THREE.BoxGeometry(0.022, 0.33, 0.024));
+  const lowerPantsGeo = trackGeo(createRoundedBoxGeo(0.225, 0.275, 0.235, 0.05, 3));
+  const lowerSkinGeo = trackGeo(new THREE.CylinderGeometry(0.084, 0.076, 0.235, 12));
+  const sockGeo = trackGeo(new THREE.CylinderGeometry(0.094, 0.092, 0.115, 14));
+  const sockStripeGeo = trackGeo(new THREE.CylinderGeometry(0.098, 0.098, 0.016, 14));
+  const joggerCuffGeo = trackGeo(createRoundedBoxGeo(0.235, 0.065, 0.245, 0.022, 2));
+  const denimCuffGeo = trackGeo(createRoundedBoxGeo(0.242, 0.055, 0.252, 0.018, 2));
+  const shinStripeGeo = trackGeo(new THREE.BoxGeometry(0.022, 0.25, 0.024));
+
+  // SCULPTED 3D SHOE GEOMETRIES (Toe-Box, Layered Midsole + Tread, Laces, Tongue, Heel Tab, High-Top Strap, Boot Guard, Runner Swoosh)
+  const shoeMidsoleGeo = trackGeo(createRoundedBoxGeo(0.26, 0.052, 0.37, 0.02, 2));
+  const shoeTreadGeo = trackGeo(createRoundedBoxGeo(0.266, 0.024, 0.376, 0.01, 1));
+  const shoeUpperGeo = trackGeo(createRoundedBoxGeo(0.242, 0.125, 0.32, 0.048, 3));
+  const shoeToeCapGeo = trackGeo(new THREE.SphereGeometry(0.118, 14, 10));
+  const shoeTongueGeo = trackGeo(createRoundedBoxGeo(0.135, 0.11, 0.042, 0.016, 2));
+  const shoeLaceGeo = trackGeo(new THREE.CylinderGeometry(0.011, 0.011, 0.135, 8));
+  shoeLaceGeo.rotateZ(Math.PI / 2);
+  const shoeHeelTabGeo = trackGeo(createRoundedBoxGeo(0.065, 0.075, 0.03, 0.01, 1));
+  const shoeCollarGeo = trackGeo(createRoundedBoxGeo(0.236, 0.095, 0.245, 0.04, 3));
+  const highTopStrapGeo = trackGeo(createRoundedBoxGeo(0.254, 0.036, 0.258, 0.012, 2));
+  const runnerSwooshGeo = trackGeo(createRoundedBoxGeo(0.255, 0.036, 0.18, 0.014, 2));
+  const bootBumperGeo = trackGeo(createRoundedBoxGeo(0.254, 0.055, 0.12, 0.022, 2));
+
+  const cargoPockets: THREE.Group[] = [];
+  const sideStripes: THREE.Group[] = [];
   const lowerPantsMeshes: THREE.Mesh[] = [];
   const lowerSkinMeshes: THREE.Mesh[] = [];
-  const sockMeshes: THREE.Mesh[] = [];
+  const sockGroups: THREE.Group[] = [];
   const joggerCuffs: THREE.Mesh[] = [];
+  const denimCuffs: THREE.Mesh[] = [];
   const shoeCollars: THREE.Mesh[] = [];
-  const shoeAccents: THREE.Mesh[] = [];
+  const highTopStraps: THREE.Mesh[] = [];
+  const runnerAccents: THREE.Mesh[] = [];
+  const bootBumpers: THREE.Mesh[] = [];
 
   const legs: Array<{ hip: THREE.Group; shin: THREE.Group; side: -1 | 1 }> = [
     { hip: anchors.leftHip, shin: anchors.leftShin, side: -1 },
@@ -304,146 +705,246 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
     addTo(leg.hip, hipG);
 
     const thigh = new THREE.Mesh(thighGeo, bottomMat);
-    thigh.position.set(0, -0.17, 0);
+    thigh.position.set(0, -0.175, 0);
     thigh.castShadow = true;
     hipG.add(thigh);
 
-    const pocket = new THREE.Mesh(pocketGeo, cuffMat);
-    pocket.position.set(leg.side * 0.125, -0.19, 0.01);
-    hipG.add(pocket);
-    cargoPockets.push(pocket);
+    // 3D Cargo Pocket + Folded Flap + Metallic Button
+    const pocketG = new THREE.Group();
+    const pocketBox = new THREE.Mesh(cargoPocketGeo, bottomAccentMat);
+    pocketBox.position.set(leg.side * 0.128, -0.195, 0.01);
+    const pocketFlap = new THREE.Mesh(cargoFlapGeo, bottomMat);
+    pocketFlap.position.set(leg.side * 0.132, -0.125, 0.01);
+    const pocketBtn = new THREE.Mesh(snapGeo, metalMat);
+    pocketBtn.rotation.y = Math.PI / 2;
+    pocketBtn.position.set(leg.side * 0.164, -0.125, 0.01);
+    pocketG.add(pocketBox, pocketFlap, pocketBtn);
+    hipG.add(pocketG);
+    cargoPockets.push(pocketG);
 
-    const tStripe = new THREE.Mesh(thighStripeGeo, bottomStripeMat);
-    tStripe.position.set(leg.side * 0.118, -0.17, 0);
-    hipG.add(tStripe);
-    sideStripes.push(tStripe);
+    // Dual racing side stripes on thigh
+    const tStripeG = new THREE.Group();
+    for (const sz of [-0.024, 0.024]) {
+      const s = new THREE.Mesh(thighStripeGeo, bottomStripeMat);
+      s.position.set(leg.side * 0.118, -0.175, sz);
+      tStripeG.add(s);
+    }
+    hipG.add(tStripeG);
+    sideStripes.push(tStripeG);
 
+    // Shin + Sculpted Shoe
     const shinG = new THREE.Group();
     addTo(leg.shin, shinG);
 
-    // Full-length pants calf
-    const lPants = new THREE.Mesh(lowerPantsGeo, bottomMat);
-    lPants.position.set(0, -0.13, 0);
-    lPants.castShadow = true;
-    shinG.add(lPants);
-    lowerPantsMeshes.push(lPants);
+    const lowerP = new THREE.Mesh(lowerPantsGeo, bottomMat);
+    lowerP.position.set(0, -0.125, 0);
+    lowerP.castShadow = true;
+    shinG.add(lowerP);
+    lowerPantsMeshes.push(lowerP);
 
-    const sStripe = new THREE.Mesh(shinStripeGeo, bottomStripeMat);
-    sStripe.position.set(leg.side * 0.112, -0.13, 0);
-    shinG.add(sStripe);
-    sideStripes.push(sStripe);
+    const sStripeG = new THREE.Group();
+    for (const sz of [-0.024, 0.024]) {
+      const s = new THREE.Mesh(shinStripeGeo, bottomStripeMat);
+      s.position.set(leg.side * 0.112, -0.125, sz);
+      sStripeG.add(s);
+    }
+    shinG.add(sStripeG);
+    sideStripes.push(sStripeG);
 
     const jCuff = new THREE.Mesh(joggerCuffGeo, cuffMat);
-    jCuff.position.set(0, -0.24, 0);
+    jCuff.position.set(0, -0.23, 0);
     shinG.add(jCuff);
     joggerCuffs.push(jCuff);
 
-    // Shorts bare calf + athletic socks
-    const lSkin = new THREE.Mesh(lowerSkinGeo, skinMat);
-    lSkin.position.set(0, -0.10, 0);
-    lSkin.castShadow = true;
-    shinG.add(lSkin);
-    lowerSkinMeshes.push(lSkin);
+    const dCuff = new THREE.Mesh(denimCuffGeo, bottomAccentMat);
+    dCuff.position.set(0, -0.23, 0);
+    shinG.add(dCuff);
+    denimCuffs.push(dCuff);
 
+    const lowerSkin = new THREE.Mesh(lowerSkinGeo, skinMat);
+    lowerSkin.position.set(0, -0.105, 0);
+    lowerSkin.castShadow = true;
+    shinG.add(lowerSkin);
+    lowerSkinMeshes.push(lowerSkin);
+
+    // Ribbed Crew Sock with twin athletic stripes
+    const sockG = new THREE.Group();
     const sock = new THREE.Mesh(sockGeo, sockMat);
-    sock.position.set(0, -0.22, 0);
-    shinG.add(sock);
-    sockMeshes.push(sock);
+    sock.position.set(0, -0.20, 0);
+    const sockLine1 = new THREE.Mesh(sockStripeGeo, shoeMat);
+    sockLine1.position.set(0, -0.16, 0);
+    const sockLine2 = new THREE.Mesh(sockStripeGeo, shoeAccentMat);
+    sockLine2.position.set(0, -0.182, 0);
+    sockG.add(sock, sockLine1, sockLine2);
+    shinG.add(sockG);
+    sockGroups.push(sockG);
 
-    // Sculpted 3D Shoes
-    const shoeBody = new THREE.Mesh(shoeBodyGeo, shoeMat);
-    shoeBody.position.set(0, -0.31, 0.04);
-    shoeBody.castShadow = true;
-    shinG.add(shoeBody);
+    // Sculpted 3D Shoe Assembly
+    const shoeGrp = new THREE.Group();
+    shoeGrp.position.set(0, -0.275, 0.042);
 
-    const shoeSole = new THREE.Mesh(shoeSoleGeo, soleMat);
-    shoeSole.position.set(0, -0.38, 0.04);
-    shinG.add(shoeSole);
+    const shoeTread = new THREE.Mesh(shoeTreadGeo, treadMat);
+    shoeTread.position.set(0, -0.078, 0);
+    shoeGrp.add(shoeTread);
 
-    const collar = new THREE.Mesh(shoeCollarGeo, shoeMat);
-    collar.position.set(0, -0.23, 0.01);
-    shinG.add(collar);
-    shoeCollars.push(collar);
+    const shoeMidsole = new THREE.Mesh(shoeMidsoleGeo, soleMat);
+    shoeMidsole.position.set(0, -0.048, 0);
+    shoeGrp.add(shoeMidsole);
 
-    const accent = new THREE.Mesh(shoeAccentGeo, shoeAccentMat);
-    accent.position.set(0, -0.31, 0.06);
-    shinG.add(accent);
-    shoeAccents.push(accent);
-  }
+    const shoeUpper = new THREE.Mesh(shoeUpperGeo, shoeMat);
+    shoeUpper.position.set(0, 0.015, -0.015);
+    shoeUpper.castShadow = true;
+    shoeGrp.add(shoeUpper);
 
-  let appliedOnce = false;
+    // Sculpted curved sneaker toe-box
+    const toeCap = new THREE.Mesh(shoeToeCapGeo, shoeMat);
+    toeCap.scale.set(1.0, 0.54, 0.85);
+    toeCap.position.set(0, 0.0, 0.115);
+    shoeGrp.add(toeCap);
 
-  const apply = (outfit: CharacterOutfit): void => {
-    if (!appliedOnce) {
-      appliedOnce = true;
-      for (const m of anchors.baseStaticMeshes) {
-        m.visible = false;
-      }
+    // Angled shoe tongue + 4 3D lace bars
+    const tongue = new THREE.Mesh(shoeTongueGeo, shoeDarkMat);
+    tongue.position.set(0, 0.088, 0.038);
+    tongue.rotation.x = -0.32;
+    shoeGrp.add(tongue);
+
+    for (let li = 0; li < 4; li++) {
+      const lace = new THREE.Mesh(shoeLaceGeo, laceMat);
+      lace.position.set(0, 0.068 - li * 0.016, 0.045 + li * 0.028);
+      shoeGrp.add(lace);
     }
 
-    // 1. T-Shirt texture & color
+    // Rear heel pull tab
+    const heelTab = new THREE.Mesh(shoeHeelTabGeo, shoeAccentMat);
+    heelTab.position.set(0, 0.082, -0.165);
+    heelTab.rotation.x = -0.25;
+    shoeGrp.add(heelTab);
+
+    // High-top / Boot tall padded ankle collar
+    const collar = new THREE.Mesh(shoeCollarGeo, shoeMat);
+    collar.position.set(0, 0.108, -0.042);
+    shoeGrp.add(collar);
+    shoeCollars.push(collar);
+
+    // High-Top Velcro Ankle Strap
+    const htStrap = new THREE.Mesh(highTopStrapGeo, shoeAccentMat);
+    htStrap.position.set(0, 0.116, -0.042);
+    shoeGrp.add(htStrap);
+    highTopStraps.push(htStrap);
+
+    // Aero Runner side speed swoosh
+    const swoosh = new THREE.Mesh(runnerSwooshGeo, shoeAccentMat);
+    swoosh.position.set(0, 0.014, 0.015);
+    swoosh.rotation.x = -0.12;
+    shoeGrp.add(swoosh);
+    runnerAccents.push(swoosh);
+
+    // Climb Boot rugged dark toe bumper
+    const bootBumper = new THREE.Mesh(bootBumperGeo, treadMat);
+    bootBumper.position.set(0, -0.004, 0.135);
+    shoeGrp.add(bootBumper);
+    bootBumpers.push(bootBumper);
+
+    shinG.add(shoeGrp);
+  }
+
+  const apply = (outfit: CharacterOutfit): void => {
+    // Hide baked static meshes so custom sculpted 3D outfit shines cleanly with zero clipping
+    for (const m of anchors.baseStaticMeshes) {
+      m.visible = false;
+    }
+
+    // 1. T-Shirt + High-Res 512x512 Front Texture
     teeSideMat.color.set(outfit.tshirtColor);
-    const nextTex = makeTeeFrontTexture(outfit.tshirtStyle, outfit.tshirtColor);
     if (teeTex) teeTex.dispose();
-    teeTex = nextTex;
-    teeFrontMat.map = nextTex;
+    teeTex = makeTeeFrontTexture(outfit.tshirtStyle, outfit.tshirtColor);
+    teeFrontMat.map = teeTex;
     teeFrontMat.needsUpdate = true;
 
-    // 2. Jacket style & color
+    // 2. Jacket Style & Color Harmony
     const hasJacket = outfit.jacketStyle !== 'none';
     const isHoodie = outfit.jacketStyle === 'hoodie';
     const isVarsity = outfit.jacketStyle === 'varsity';
     const isVest = outfit.jacketStyle === 'vest';
-    const hasLongSleeves = hasJacket && !isVest;
+    const isBomber = outfit.jacketStyle === 'bomber';
+    const jacketLight = isLightHex(outfit.jacketColor);
 
     jacketGroup.visible = hasJacket;
     jacketMat.color.set(outfit.jacketColor);
-    sleeveMat.color.set(isVarsity ? '#f1f5f9' : outfit.jacketColor);
-    cuffMat.color.set(isLightHex(outfit.jacketColor) ? '#1e293b' : '#0f172a');
+    jacketDarkMat.color.set(shadeHex(outfit.jacketColor, jacketLight ? 0.82 : 0.72));
+    cuffMat.color.set(jacketLight ? '#1e293b' : '#0f172a');
+    trimStripeMat.color.set(jacketLight ? '#0ea5e9' : '#f8fafc');
+    cordMat.color.set(jacketLight ? '#1e293b' : '#f8fafc');
 
-    hoodieFront.visible = isHoodie;
-    hoodiePocket.visible = isHoodie;
-    hoodBack.visible = isHoodie;
+    // Open torso vs closed hoodie/varsity + puffer vest baffles
+    jSideL.visible = !isVest;
+    jSideR.visible = !isVest;
+    jBack.visible = !isVest;
+    jHem.visible = hasJacket;
+    jHemStripe.visible = isBomber || isVarsity;
+    zipperGroup.visible = isBomber || isVest;
+    hoodieGroup.visible = isHoodie;
+    varsityGroup.visible = isVarsity;
     vestRibs.visible = isVest;
 
-    for (let i = 0; i < longSleeves.length; i++) {
-      longSleeves[i].visible = hasLongSleeves;
-      sleeveCuffs[i].visible = hasLongSleeves;
-      shortSleeves[i].visible = !hasLongSleeves;
-      bareArms[i].visible = !hasLongSleeves;
-    }
+    // Show T-shirt graphic cleanly when no jacket, bomber, or vest!
+    teeFrontPlane.visible = !isHoodie && !isVarsity;
+
+    // Sleeves: long sleeves for Bomber/Hoodie/Varsity; short T-shirt sleeves + bare arms for No Jacket & Vest!
+    const useLongSleeves = hasJacket && !isVest;
+    sleeveMat.color.set(isVarsity ? (jacketLight ? '#1e293b' : '#f8fafc') : outfit.jacketColor);
+    for (const s of longSleeves) s.visible = useLongSleeves;
+    for (const c of sleeveCuffs) c.visible = useLongSleeves;
+    for (const p of bomberSleevePockets) p.visible = isBomber;
+    for (const s of shortSleeves) s.visible = !useLongSleeves;
+    for (const b of bareArms) b.visible = !useLongSleeves;
 
     // 3. Shorts vs Pants
     const isShorts = outfit.bottomType === 'shorts';
-    const activeBottomColor = isShorts ? outfit.shortsColor : outfit.pantsColor;
-    bottomMat.color.set(activeBottomColor);
-    bottomStripeMat.color.set(isLightHex(activeBottomColor) ? '#1e293b' : '#f8fafc');
+    const bottomColor = isShorts ? outfit.shortsColor : outfit.pantsColor;
+    const bLight = isLightHex(bottomColor);
+    bottomMat.color.set(bottomColor);
+    bottomAccentMat.color.set(shadeHex(bottomColor, bLight ? 0.82 : 1.25));
+    bottomStripeMat.color.set(bLight ? '#10305d' : '#f8fafc');
 
     const showCargo = isShorts ? outfit.shortsStyle === 'cargo' : outfit.pantsStyle === 'cargo';
-    const showStripes = isShorts ? outfit.shortsStyle === 'sport' : outfit.pantsStyle === 'track';
-    const showCuffs = !isShorts && outfit.pantsStyle === 'joggers';
+    const showStripe = isShorts ? outfit.shortsStyle === 'sport' : outfit.pantsStyle === 'track';
+    const showJoggers = !isShorts && outfit.pantsStyle === 'joggers';
+    const showJeans = !isShorts && outfit.pantsStyle === 'jeans';
+
+    beltGroup.visible = !isShorts && (showJeans || outfit.pantsStyle === 'cargo');
+    waistCordGroup.visible = !beltGroup.visible;
 
     for (const p of cargoPockets) p.visible = showCargo;
     for (let i = 0; i < sideStripes.length; i++) {
-      // Index 0,2 are thighs; 1,3 are shins
-      const isShinStripe = i % 2 === 1;
-      sideStripes[i].visible = showStripes && (!isShorts || !isShinStripe);
+      // Even indices = thigh stripes, Odd indices = shin stripes
+      sideStripes[i].visible = showStripe && (i % 2 === 0 || !isShorts);
     }
-    for (const m of lowerPantsMeshes) m.visible = !isShorts;
-    for (const m of joggerCuffs) m.visible = showCuffs;
-    for (const m of lowerSkinMeshes) m.visible = isShorts;
-    for (const m of sockMeshes) m.visible = isShorts;
+    for (const lp of lowerPantsMeshes) lp.visible = !isShorts;
+    for (const jc of joggerCuffs) jc.visible = showJoggers;
+    for (const dc of denimCuffs) dc.visible = showJeans;
+    for (const ls of lowerSkinMeshes) ls.visible = isShorts;
+    for (const sk of sockGroups) sk.visible = isShorts;
 
-    // 4. Shoes
+    // 4. Sculpted 3D Shoes
+    const shoeLight = isLightHex(outfit.shoeColor);
     shoeMat.color.set(outfit.shoeColor);
-    const isBoots = outfit.shoeStyle === 'boots';
-    const isHighTops = outfit.shoeStyle === 'hightops';
-    const isRunners = outfit.shoeStyle === 'runners';
+    shoeDarkMat.color.set(shadeHex(outfit.shoeColor, shoeLight ? 0.78 : 0.68));
+    soleMat.color.set(outfit.shoeStyle === 'boots' ? '#1e293b' : '#f8fafc');
+    laceMat.color.set(outfit.shoeStyle === 'boots' ? '#f59e0b' : shoeLight ? '#1e293b' : '#ffffff');
+    shoeAccentMat.color.set(
+      outfit.shoeStyle === 'runners'
+        ? '#ffda57'
+        : shoeLight
+          ? '#0ea5e9'
+          : '#f8fafc'
+    );
 
-    soleMat.color.set(isBoots ? '#18181b' : '#f8fafc');
-    shoeAccentMat.color.set(isLightHex(outfit.shoeColor) ? '#dc2626' : '#f8fafc');
-    for (const c of shoeCollars) c.visible = isHighTops || isBoots;
-    for (const a of shoeAccents) a.visible = isRunners || isHighTops;
+    const tallCollar = outfit.shoeStyle === 'hightops' || outfit.shoeStyle === 'boots';
+    for (const sc of shoeCollars) sc.visible = tallCollar;
+    for (const st of highTopStraps) st.visible = outfit.shoeStyle === 'hightops';
+    for (const ra of runnerAccents) ra.visible = outfit.shoeStyle === 'runners';
+    for (const bb of bootBumpers) bb.visible = outfit.shoeStyle === 'boots';
   };
 
   const dispose = (): void => {
@@ -451,8 +952,15 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
       teeTex.dispose();
       teeTex = null;
     }
-    for (const n of addedNodes) n.removeFromParent();
-    for (const d of disposables) d.dispose();
+    for (const node of addedNodes) {
+      node.parent?.remove(node);
+    }
+    for (const d of disposables) {
+      d.dispose();
+    }
+    for (const m of anchors.baseStaticMeshes) {
+      m.visible = true;
+    }
   };
 
   return { apply, dispose };

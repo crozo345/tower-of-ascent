@@ -159,13 +159,21 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && pathname === '/api/leaderboard') {
       const modeParam = parsedUrl.searchParams.get('mode') === 'classic' ? 'classic' : 'checkpoint';
+      const periodParam = parsedUrl.searchParams.get('period') === 'weekly' ? 'weekly' : 'alltime';
       const limit = Number(parsedUrl.searchParams.get('limit') || 20);
-      const entries = engine.getLeaderboard(modeParam, limit);
+      const entries = engine.getLeaderboard(modeParam, limit, periodParam);
+      const weeklyEntries = engine.getLeaderboard(modeParam, limit, 'weekly');
+      const allTimeEntries = engine.getLeaderboard(modeParam, limit, 'alltime');
       return sendJson(req, res, 200, {
         ok: true,
         mode: modeParam,
+        period: periodParam,
         entries,
         top3: entries.slice(0, 3),
+        weeklyEntries,
+        weeklyTop3: weeklyEntries.slice(0, 3),
+        allTimeEntries,
+        allTimeTop10: allTimeEntries.slice(0, 10),
       });
     }
 
@@ -178,6 +186,7 @@ const server = http.createServer(async (req, res) => {
         characterId: typeof body.characterId === 'string' ? body.characterId : undefined,
         skinId: typeof body.skinId === 'string' ? body.skinId : undefined,
         showHalo: typeof body.showHalo === 'boolean' ? body.showHalo : undefined,
+        outfit: body.outfit,
       });
       return sendJson(req, res, 200, { ok: true, ...started });
     }
@@ -205,6 +214,7 @@ const server = http.createServer(async (req, res) => {
         characterId: typeof body.characterId === 'string' ? body.characterId : undefined,
         skinId: typeof body.skinId === 'string' ? body.skinId : undefined,
         showHalo: typeof body.showHalo === 'boolean' ? body.showHalo : undefined,
+        outfit: body.outfit,
       });
       if (result.ok) {
         savePersistedRecords(engine.getRecords());
@@ -220,6 +230,7 @@ const server = http.createServer(async (req, res) => {
         characterId: typeof body.characterId === 'string' ? body.characterId : undefined,
         skinId: typeof body.skinId === 'string' ? body.skinId : undefined,
         showHalo: typeof body.showHalo === 'boolean' ? body.showHalo : undefined,
+        outfit: body.outfit,
       });
       if (result.ok && result.updated > 0) {
         savePersistedRecords(engine.getRecords());

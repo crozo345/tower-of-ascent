@@ -334,10 +334,11 @@ export class GameEngine {
   }
 
   public updateHallOfFame(
-    entries: LeaderboardEntry[],
-    status: LeaderboardSourceStatus
+    weeklyEntries: LeaderboardEntry[],
+    status: LeaderboardSourceStatus,
+    allTimeEntries?: LeaderboardEntry[]
   ): void {
-    this.tower.updateHallOfFame(entries, status);
+    this.tower.updateHallOfFame(weeklyEntries, status, allTimeEntries);
   }
 
   public setMenuOverlayOpen(open: boolean): void {

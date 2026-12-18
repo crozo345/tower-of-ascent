@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Check, Crown, Globe, Pencil, Trophy, WifiOff, X } from 'lucide-react';
+import { Calendar, Check, Crown, Globe, Pencil, Trophy, WifiOff, X } from 'lucide-react';
 import type {
   GameMode,
   Language,
   LeaderboardEntry,
+  LeaderboardPeriod,
   LeaderboardSourceStatus,
 } from '../types/game';
 import { CHARACTER_SKINS } from '../game/constants';
@@ -13,6 +14,7 @@ import { t } from '../i18n/translations';
 
 interface LeaderboardModalProps {
   entries: LeaderboardEntry[];
+  weeklyEntries?: LeaderboardEntry[];
   status: LeaderboardSourceStatus;
   initialMode: GameMode;
   language: Language;
@@ -25,6 +27,7 @@ interface LeaderboardModalProps {
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   entries,
+  weeklyEntries,
   status,
   initialMode,
   language,
@@ -35,10 +38,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<GameMode>(initialMode);
+  const [period, setPeriod] = useState<LeaderboardPeriod>('weekly');
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(nickname ?? '');
   const [nameError, setNameError] = useState(false);
-  const runs = getBestEntriesForMode(entries, tab, 10);
+  const sourceList = period === 'weekly' && weeklyEntries ? weeklyEntries : entries;
+  const runs = getBestEntriesForMode(sourceList, tab, 10, period);
   const isAr = language === 'ar';
 
   const handleSelectTab = (next: GameMode) => {
@@ -145,6 +150,25 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         <div className="segmented-control lb-mode-tabs">
           <button
             type="button"
+            className={period === 'weekly' ? 'active' : ''}
+            onClick={() => setPeriod('weekly')}
+          >
+            <Calendar size={14} style={{ display: 'inline', verticalAlign: '-2px', marginInlineEnd: 5 }} />
+            {isAr ? 'أفضل هذا الأسبوع' : 'This Week'}
+          </button>
+          <button
+            type="button"
+            className={period === 'alltime' ? 'active' : ''}
+            onClick={() => setPeriod('alltime')}
+          >
+            <Trophy size={14} style={{ display: 'inline', verticalAlign: '-2px', marginInlineEnd: 5 }} />
+            {isAr ? 'الأفضل في كل الأوقات' : 'All-Time'}
+          </button>
+        </div>
+
+        <div className="segmented-control lb-mode-tabs">
+          <button
+            type="button"
             className={tab === 'checkpoint' ? 'active' : ''}
             onClick={() => handleSelectTab('checkpoint')}
           >
@@ -183,8 +207,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   <span
                     className="lb-avatar-badge"
                     style={{
-                      borderColor: skin.accent,
-                      boxShadow: entry.showHalo !== false ? `0 0 8px ${skin.primary}` : 'none',
+                      borderColor: entry.outfit?.jacketColor || entry.outfit?.tshirtColor || skin.accent,
+                      boxShadow: entry.showHalo !== false ? `0 0 8px ${entry.outfit?.jacketColor || skin.primary}` : 'none',
                     }}
                     title={charId === 'girl' ? 'Maya' : 'Leo'}
                   >

@@ -5,6 +5,7 @@ import type {
   LeaderboardEntry,
   LeaderboardSourceStatus,
 } from '../types/game';
+import type { CharacterOutfit } from '../game/outfit';
 import {
   getBestEntriesForMode,
   loadLeaderboard,
@@ -21,6 +22,10 @@ export interface ActiveServerRun {
 export interface LeaderboardFetchResult {
   entries: LeaderboardEntry[];
   top3: LeaderboardEntry[];
+  weeklyEntries: LeaderboardEntry[];
+  weeklyTop3: LeaderboardEntry[];
+  allTimeEntries: LeaderboardEntry[];
+  allTimeTop10: LeaderboardEntry[];
   status: LeaderboardSourceStatus;
 }
 
@@ -49,13 +54,23 @@ export class LeaderboardService {
     mode: GameMode,
     limit = 20
   ): Promise<LeaderboardFetchResult> {
-    if (!this.isOnlineConfigured() || !this.apiBaseUrl) {
-      const local = getBestEntriesForMode(loadLeaderboard(), mode, limit);
+    const buildLocal = () => {
+      const all = loadLeaderboard();
+      const allTimeEntries = getBestEntriesForMode(all, mode, limit, 'alltime');
+      const weeklyEntries = getBestEntriesForMode(all, mode, limit, 'weekly');
       return {
-        entries: local,
-        top3: local.slice(0, 3),
-        status: 'offline',
+        entries: allTimeEntries,
+        top3: weeklyEntries.slice(0, 3),
+        weeklyEntries,
+        weeklyTop3: weeklyEntries.slice(0, 3),
+        allTimeEntries,
+        allTimeTop10: allTimeEntries.slice(0, 10),
+        status: 'offline' as const,
       };
+    };
+
+    if (!this.isOnlineConfigured() || !this.apiBaseUrl) {
+      return buildLocal();
     }
 
     try {
@@ -70,20 +85,30 @@ export class LeaderboardService {
       const json = (await res.json()) as {
         ok: boolean;
         entries?: LeaderboardEntry[];
+        weeklyEntries?: LeaderboardEntry[];
+        weeklyTop3?: LeaderboardEntry[];
+        allTimeEntries?: LeaderboardEntry[];
+        allTimeTop10?: LeaderboardEntry[];
       };
-      const entries = Array.isArray(json.entries) ? json.entries : [];
+      const allTimeEntries = Array.isArray(json.allTimeEntries)
+        ? json.allTimeEntries
+        : Array.isArray(json.entries)
+          ? json.entries
+          : [];
+      const weeklyEntries = Array.isArray(json.weeklyEntries)
+        ? json.weeklyEntries
+        : getBestEntriesForMode(allTimeEntries, mode, limit, 'weekly');
       return {
-        entries,
-        top3: entries.slice(0, 3),
+        entries: allTimeEntries,
+        top3: weeklyEntries.slice(0, 3),
+        weeklyEntries,
+        weeklyTop3: Array.isArray(json.weeklyTop3) ? json.weeklyTop3 : weeklyEntries.slice(0, 3),
+        allTimeEntries,
+        allTimeTop10: Array.isArray(json.allTimeTop10) ? json.allTimeTop10 : allTimeEntries.slice(0, 10),
         status: 'online',
       };
     } catch {
-      const local = getBestEntriesForMode(loadLeaderboard(), mode, limit);
-      return {
-        entries: local,
-        top3: local.slice(0, 3),
-        status: 'offline',
-      };
+      return buildLocal();
     }
   }
 
@@ -94,6 +119,7 @@ export class LeaderboardService {
     characterId: CharacterId;
     skinId: CharacterSkinId;
     showHalo?: boolean;
+    outfit?: CharacterOutfit;
   }): Promise<void> {
     this.activeRun = null;
     this.lastReportedFloor = 0;
@@ -157,8 +183,11 @@ export class LeaderboardService {
     characterId: CharacterId;
     skinId: CharacterSkinId;
     showHalo?: boolean;
+    outfit?: CharacterOutfit;
   }): Promise<{
     entries: LeaderboardEntry[];
+    weeklyTop3: LeaderboardEntry[];
+    allTimeTop10: LeaderboardEntry[];
     isNewBest: boolean;
     globalRank: number | null;
     status: LeaderboardSourceStatus;
@@ -168,9 +197,12 @@ export class LeaderboardService {
       const entries =
         this.lastSubmittedEntries.length > 0
           ? this.lastSubmittedEntries
-          : getBestEntriesForMode(loadLeaderboard(), params.mode, 20);
+          : getBestEntriesForMode(loadLeaderboard(), params.mode, 20, 'alltime');
+      const weekly = getBestEntriesForMode(entries, params.mode, 3, 'weekly');
       return {
         entries,
+        weeklyTop3: weekly,
+        allTimeTop10: entries.slice(0, 10),
         isNewBest: false,
         globalRank: null,
         status: this.isOnlineConfigured() ? 'online' : 'offline',
@@ -191,13 +223,17 @@ export class LeaderboardService {
       characterId: params.characterId,
       skinId: params.skinId,
       showHalo: params.showHalo ?? true,
+      outfit: params.outfit,
     });
-    const bestLocal = getBestEntriesForMode(localRes.entries, params.mode, 20);
+    const bestLocal = getBestEntriesForMode(localRes.entries, params.mode, 20, 'alltime');
+    const weeklyLocal = getBestEntriesForMode(localRes.entries, params.mode, 3, 'weekly');
     this.lastSubmittedEntries = bestLocal;
 
     if (!this.activeRun || !this.isOnlineConfigured() || !this.apiBaseUrl) {
       return {
         entries: bestLocal,
+        weeklyTop3: weeklyLocal,
+        allTimeTop10: bestLocal.slice(0, 10),
         isNewBest: localRes.isNewBest,
         globalRank: null,
         status: 'offline',
@@ -222,6 +258,7 @@ export class LeaderboardService {
           characterId: params.characterId,
           skinId: params.skinId,
           showHalo: params.showHalo ?? true,
+          outfit: params.outfit,
         }),
       });
       const json = (await res.json()) as {
@@ -232,13 +269,17 @@ export class LeaderboardService {
       const refreshed = await this.fetchLeaderboard(params.mode, 20);
       return {
         entries: refreshed.entries,
+        weeklyTop3: refreshed.weeklyTop3,
+        allTimeTop10: refreshed.allTimeTop10,
         isNewBest: localRes.isNewBest,
         globalRank: json.ok && typeof json.rank === 'number' ? json.rank : null,
         status: refreshed.status,
       };
     } catch {
       return {
-        entries: getBestEntriesForMode(localRes.entries, params.mode, 20),
+        entries: bestLocal,
+        weeklyTop3: weeklyLocal,
+        allTimeTop10: bestLocal.slice(0, 10),
         isNewBest: localRes.isNewBest,
         globalRank: null,
         status: 'offline',
@@ -247,7 +288,7 @@ export class LeaderboardService {
   }
 
   /**
-   * Live-syncs a player's display name and character customization (characterId, skinId, showHalo)
+   * Live-syncs a player's display name and character customization (characterId, skinId, showHalo, outfit)
    * across both local storage and the global leaderboard backend.
    */
   public async syncProfile(params: {
@@ -256,6 +297,7 @@ export class LeaderboardService {
     characterId: CharacterId;
     skinId: CharacterSkinId;
     showHalo: boolean;
+    outfit?: CharacterOutfit;
   }): Promise<void> {
     const playerId = params.playerId ?? loadPlayerId();
     syncLocalLeaderboardProfile({
@@ -264,6 +306,7 @@ export class LeaderboardService {
       characterId: params.characterId,
       skinId: params.skinId,
       showHalo: params.showHalo,
+      outfit: params.outfit,
     });
 
     if (!this.isOnlineConfigured() || !this.apiBaseUrl) return;
@@ -277,6 +320,7 @@ export class LeaderboardService {
           characterId: params.characterId,
           skinId: params.skinId,
           showHalo: params.showHalo,
+          outfit: params.outfit,
         }),
       });
     } catch {

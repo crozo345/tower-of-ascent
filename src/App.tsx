@@ -166,6 +166,9 @@ export const App: React.FC = () => {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
     loadLeaderboard()
   );
+  const [weeklyLeaderboard, setWeeklyLeaderboard] = useState<LeaderboardEntry[]>(() =>
+    loadLeaderboard()
+  );
   const [leaderboardStatus, setLeaderboardStatus] =
     useState<LeaderboardSourceStatus>('loading');
   const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(() =>
@@ -270,9 +273,10 @@ export const App: React.FC = () => {
     const service = lbServiceRef.current;
     if (!service) return;
     const res = await service.fetchLeaderboard(mode, 25);
-    setLeaderboard(res.entries);
+    setLeaderboard(res.allTimeEntries);
+    setWeeklyLeaderboard(res.weeklyEntries);
     setLeaderboardStatus(res.status);
-    engineRef.current?.updateHallOfFame(res.top3, res.status);
+    engineRef.current?.updateHallOfFame(res.weeklyTop3, res.status, res.allTimeTop10);
   }, []);
 
   // Boot Three.js Engine, Platform SDK Adapter & Global Leaderboard Sync
@@ -320,6 +324,7 @@ export const App: React.FC = () => {
           characterId: settingsRef.current.characterId,
           skinId: settingsRef.current.skinId,
           showHalo: settingsRef.current.showHalo,
+          outfit: settingsRef.current.outfit,
         });
       },
       onFallRecorded: () => {
@@ -397,12 +402,14 @@ export const App: React.FC = () => {
             characterId: settingsRef.current.characterId,
             skinId: settingsRef.current.skinId,
             showHalo: settingsRef.current.showHalo,
+            outfit: settingsRef.current.outfit,
           })
           .then((res) => {
             if (cancelled) return;
             setLeaderboard(res.entries);
+            setWeeklyLeaderboard(res.weeklyTop3);
             setLeaderboardStatus(res.status);
-            engine.updateHallOfFame(res.entries.slice(0, 3), res.status);
+            engine.updateHallOfFame(res.weeklyTop3, res.status, res.allTimeTop10);
             setLifetimeStats(
               updateLifetimeStats((prev) => ({
                 ...prev,
@@ -532,11 +539,12 @@ export const App: React.FC = () => {
         if (patch.gameMode && patch.gameMode !== prev.gameMode) {
           void refreshLeaderboard(patch.gameMode);
         }
-        // Live-sync player character/skin/halo changes onto existing leaderboard & 3D Lobby Podium!
+        // Live-sync player character/skin/halo/outfit changes onto existing Weekly Podium & All-Time Wall TV!
         if (
           (patch.characterId && patch.characterId !== prev.characterId) ||
           (patch.skinId && patch.skinId !== prev.skinId) ||
-          (typeof patch.showHalo === 'boolean' && patch.showHalo !== prev.showHalo)
+          (typeof patch.showHalo === 'boolean' && patch.showHalo !== prev.showHalo) ||
+          patch.outfit
         ) {
           void lbServiceRef.current
             ?.syncProfile({
@@ -545,6 +553,7 @@ export const App: React.FC = () => {
               characterId: next.characterId,
               skinId: next.skinId,
               showHalo: next.showHalo,
+              outfit: next.outfit,
             })
             .then(() => refreshLeaderboard(next.gameMode));
         }
@@ -568,6 +577,7 @@ export const App: React.FC = () => {
             characterId: cur.characterId,
             skinId: cur.skinId,
             showHalo: cur.showHalo,
+            outfit: cur.outfit,
           })
           .then(() => refreshLeaderboard(cur.gameMode));
       }
@@ -1011,6 +1021,7 @@ export const App: React.FC = () => {
       {showLeaderboard && (
         <LeaderboardModal
           entries={leaderboard}
+          weeklyEntries={weeklyLeaderboard}
           status={leaderboardStatus}
           initialMode={settings.gameMode}
           language={settings.language}

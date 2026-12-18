@@ -311,6 +311,7 @@ export function recordLeaderboardRun(
         characterId: newEntry.characterId ?? prev.characterId,
         skinId: newEntry.skinId ?? prev.skinId,
         showHalo: newEntry.showHalo ?? prev.showHalo,
+        outfit: newEntry.outfit ?? prev.outfit,
       };
     }
   } else {
@@ -345,6 +346,7 @@ export function syncLocalLeaderboardProfile(profile: {
   characterId: 'boy' | 'girl';
   skinId: LeaderboardEntry['skinId'];
   showHalo: boolean;
+  outfit?: CharacterOutfit;
 }): LeaderboardEntry[] {
   const current = loadLeaderboard();
   if (current.length === 0) return current;
@@ -359,6 +361,7 @@ export function syncLocalLeaderboardProfile(profile: {
         characterId: profile.characterId,
         skinId: profile.skinId,
         showHalo: profile.showHalo,
+        outfit: profile.outfit ?? e.outfit,
       };
     }
     return e;
@@ -373,15 +376,37 @@ export function syncLocalLeaderboardProfile(profile: {
   return updated;
 }
 
+const WEEKLY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export function getBestEntriesForMode(
   entries: LeaderboardEntry[],
   mode: GameMode,
-  limit = 10
+  limit = 10,
+  period: 'weekly' | 'alltime' = 'alltime',
+  nowMs = Date.now()
 ): LeaderboardEntry[] {
-  return entries
-    .filter((e) => e.mode === mode)
-    .sort((a, b) => a.timeMs - b.timeMs)
-    .slice(0, limit);
+  const cutoff = nowMs - WEEKLY_WINDOW_MS;
+  const seen = new Set<string>();
+  const filtered = entries
+    .filter((e) => {
+      if (e.mode !== mode) return false;
+      if (period === 'weekly') {
+        const ts = Date.parse(e.dateIso);
+        if (!Number.isFinite(ts) || ts < cutoff) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => a.timeMs - b.timeMs);
+
+  const unique: LeaderboardEntry[] = [];
+  for (const e of filtered) {
+    const key = e.playerId || e.nickname.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(e);
+    if (unique.length >= limit) break;
+  }
+  return unique;
 }
 
 export function formatTimeMs(ms: number): string {

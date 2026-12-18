@@ -84,21 +84,21 @@ function paintHallHeader(
   ctx.strokeRect(14, 14, w - 28, h - 28);
 
   ctx.fillStyle = '#fef08a';
-  ctx.font = '900 54px "Space Grotesk", system-ui, sans-serif';
+  ctx.font = '900 52px "Space Grotesk", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('GLOBAL TOP 3 – HALL OF FAME', w / 2, 86);
+  ctx.fillText('WEEKLY TOP 3 – BEST THIS WEEK', w / 2, 86);
 
   const sub =
     status === 'loading'
-      ? 'SYNCING LEADERBOARD...'
+      ? 'SYNCING WEEKLY CHAMPIONS...'
       : status === 'offline'
         ? hasEntries
-          ? 'LOCAL CHAMPIONS · FASTEST TOWER RUNS'
-          : 'CONQUER THE TOWER TO CLAIM #1!'
+          ? 'THIS WEEK · FASTEST LOCAL TOWER RUNS'
+          : 'FINISH THIS WEEK TO CLAIM WEEKLY #1!'
         : hasEntries
-          ? 'VERIFIED FASTEST TOWER COMPLETIONS'
-          : 'CONQUER THE TOWER TO CLAIM #1!';
+          ? 'VERIFIED FASTEST RUNS · LAST 7 DAYS'
+          : 'FINISH THIS WEEK TO CLAIM WEEKLY #1!';
 
   ctx.fillStyle = status === 'offline' ? '#93c5fd' : '#7dd3fc';
   ctx.font = '700 28px "Space Grotesk", system-ui, sans-serif';
@@ -351,12 +351,17 @@ export function buildHallOfFame(mats: MaterialLibrary): HallOfFameHandle {
 
         slot.character.setCharacter(charId);
         slot.character.applySkin(skin, showHalo);
+        slot.character.applyOutfit(entry.outfit ?? null);
         slot.character.root.visible = true;
         slot.ghostAvatar.visible = false;
         slot.hasChampion = true;
-        slot.ringMat.color.set(skin.accent);
-        slot.ringMat.emissive.set(skin.primary);
-        paintPodiumPlate(slot.plateCanvas, slot.plateTex, slot.rank, entry, skin.primary);
+        const accentHex =
+          entry.outfit?.jacketStyle && entry.outfit.jacketStyle !== 'none'
+            ? entry.outfit.jacketColor
+            : entry.outfit?.tshirtColor || skin.primary;
+        slot.ringMat.color.set(accentHex);
+        slot.ringMat.emissive.set(accentHex);
+        paintPodiumPlate(slot.plateCanvas, slot.plateTex, slot.rank, entry, accentHex);
       } else {
         slot.character.root.visible = false;
         slot.ghostAvatar.visible = true;

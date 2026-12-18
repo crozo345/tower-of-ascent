@@ -1,4 +1,8 @@
 import crypto from 'node:crypto';
+import { sanitizeOutfit, type CharacterOutfit } from '../src/game/outfit';
+
+export const WEEKLY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+export type LeaderboardPeriod = 'weekly' | 'alltime';
 
 export interface ActiveRunSession {
   runId: string;
@@ -9,6 +13,7 @@ export interface ActiveRunSession {
   characterId: 'boy' | 'girl';
   skinId: string;
   showHalo: boolean;
+  outfit?: CharacterOutfit;
   serverStartMs: number;
   lastCheckpointFloor: number;
   lastCheckpointMs: number;
@@ -28,6 +33,7 @@ export interface StoredLeaderboardRecord {
   characterId: 'boy' | 'girl';
   skinId: string;
   showHalo?: boolean;
+  outfit?: CharacterOutfit;
   dateIso: string;
 }
 
@@ -109,6 +115,7 @@ export class LeaderboardEngine {
       characterId?: string;
       skinId?: string;
       showHalo?: boolean;
+      outfit?: unknown;
     },
     nowMs = Date.now()
   ): { runId: string; runToken: string; serverStartMs: number; nickname: string } {
@@ -118,6 +125,7 @@ export class LeaderboardEngine {
     const characterId = params.characterId === 'girl' ? 'girl' : 'boy';
     const skinId = typeof params.skinId === 'string' ? params.skinId.slice(0, 16) : 'crimson';
     const showHalo = params.showHalo !== false;
+    const outfit = params.outfit ? sanitizeOutfit(params.outfit, characterId) : undefined;
     const nickname = sanitizeAlias(params.nickname);
     const playerId = sanitizePlayerId(params.playerId);
 
@@ -130,6 +138,7 @@ export class LeaderboardEngine {
       characterId,
       skinId,
       showHalo,
+      outfit,
       serverStartMs: nowMs,
       lastCheckpointFloor: 0,
       lastCheckpointMs: nowMs,
@@ -201,6 +210,7 @@ export class LeaderboardEngine {
       characterId?: string;
       skinId?: string;
       showHalo?: boolean;
+      outfit?: unknown;
     },
     nowMs = Date.now()
   ): {
@@ -260,6 +270,9 @@ export class LeaderboardEngine {
         : session.skinId;
     const showHalo =
       typeof params.showHalo === 'boolean' ? params.showHalo : session.showHalo;
+    const outfit = params.outfit
+      ? sanitizeOutfit(params.outfit, characterId)
+      : session.outfit;
     const falls = Math.max(0, Math.min(9999, Math.floor(Number(params.falls) || 0)));
     const coins = Math.max(0, Math.min(500, Math.floor(Number(params.coins) || 0)));
 
@@ -275,34 +288,46 @@ export class LeaderboardEngine {
       characterId,
       skinId,
       showHalo,
+      outfit,
       dateIso: new Date(nowMs).toISOString(),
     };
 
-    // Match by permanent playerId first (independent of display name!), falling back to legacy nickname match
-    const existingIdx = this.records.findIndex((r) => {
+    // Maintain up to 2 best records per (player, mode):
+    // 1) All-Time fastest run, AND 2) Current-week fastest run (so a slower run this week still counts for Weekly Top 3!)
+    const weekCutoff = nowMs - WEEKLY_WINDOW_MS;
+    const matchesPlayer = (r: StoredLeaderboardRecord): boolean => {
       if (r.mode !== session.mode) return false;
       if (playerId && r.playerId) return r.playerId === playerId;
       return r.nickname.toLowerCase() === nickname.toLowerCase();
-    });
-    if (existingIdx >= 0) {
-      if (newRecord.timeMs < this.records[existingIdx].timeMs) {
-        this.records[existingIdx] = newRecord;
-      } else {
-        // Keep best time, but keep player's latest display name & character customization synced!
-        this.records[existingIdx] = {
-          ...this.records[existingIdx],
-          playerId: playerId ?? this.records[existingIdx].playerId,
-          nickname,
-          characterId,
-          skinId,
-          showHalo,
-        };
-      }
-    } else {
-      this.records.push(newRecord);
-    }
+    };
 
-    const sortedMode = this.getLeaderboard(session.mode, 100);
+    const playerRuns = this.records.filter(matchesPlayer);
+    const otherRuns = this.records.filter((r) => !matchesPlayer(r));
+
+    const updatedPlayerRuns = playerRuns.map((r) => ({
+      ...r,
+      playerId: playerId ?? r.playerId,
+      nickname,
+      characterId,
+      skinId,
+      showHalo,
+      outfit: outfit ?? r.outfit,
+    }));
+    updatedPlayerRuns.push(newRecord);
+
+    // Keep fastest all-time run + fastest weekly run (deduplicated if same run!)
+    const bestAllTime = [...updatedPlayerRuns].sort((a, b) => a.timeMs - b.timeMs)[0];
+    const bestWeekly = [...updatedPlayerRuns]
+      .filter((r) => Date.parse(r.dateIso) >= weekCutoff)
+      .sort((a, b) => a.timeMs - b.timeMs)[0];
+
+    const kept: StoredLeaderboardRecord[] = [];
+    if (bestAllTime) kept.push(bestAllTime);
+    if (bestWeekly && bestWeekly.id !== bestAllTime?.id) kept.push(bestWeekly);
+
+    this.records = [...otherRuns, ...kept];
+
+    const sortedMode = this.getLeaderboard(session.mode, 100, 'alltime', nowMs);
     const rank =
       sortedMode.findIndex((r) =>
         playerId && r.playerId
@@ -319,8 +344,8 @@ export class LeaderboardEngine {
   }
 
   /**
-   * Synchronizes display name and character appearance across all verified records
-   * owned by a persistent playerId without altering their verified completion times.
+   * Synchronizes display name and character appearance (including custom 3D outfit!)
+   * across all verified records owned by a persistent playerId without altering best times.
    */
   public syncPlayerProfile(params: {
     playerId?: string;
@@ -328,6 +353,7 @@ export class LeaderboardEngine {
     characterId?: string;
     skinId?: string;
     showHalo?: boolean;
+    outfit?: unknown;
   }): { ok: boolean; updated: number } {
     const playerId = sanitizePlayerId(params.playerId);
     if (!playerId) return { ok: false, updated: 0 };
@@ -344,6 +370,9 @@ export class LeaderboardEngine {
         ? params.skinId.slice(0, 16)
         : undefined;
     const showHalo = typeof params.showHalo === 'boolean' ? params.showHalo : undefined;
+    const outfit = params.outfit
+      ? sanitizeOutfit(params.outfit, characterId ?? 'boy')
+      : undefined;
 
     let updated = 0;
     for (let i = 0; i < this.records.length; i++) {
@@ -355,6 +384,7 @@ export class LeaderboardEngine {
           characterId: characterId ?? r.characterId,
           skinId: skinId ?? r.skinId,
           showHalo: showHalo ?? r.showHalo,
+          outfit: outfit ?? r.outfit,
         };
         updated++;
       }
@@ -364,12 +394,32 @@ export class LeaderboardEngine {
 
   public getLeaderboard(
     mode: 'checkpoint' | 'classic',
-    limit = 20
+    limit = 20,
+    period: LeaderboardPeriod = 'alltime',
+    nowMs = Date.now()
   ): StoredLeaderboardRecord[] {
     const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
-    return this.records
-      .filter((r) => r.mode === mode)
-      .sort((a, b) => a.timeMs - b.timeMs)
-      .slice(0, safeLimit);
+    const cutoff = nowMs - WEEKLY_WINDOW_MS;
+    const seen = new Set<string>();
+    const sorted = this.records
+      .filter((r) => {
+        if (r.mode !== mode) return false;
+        if (period === 'weekly') {
+          const ts = Date.parse(r.dateIso);
+          if (!Number.isFinite(ts) || ts < cutoff) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.timeMs - b.timeMs);
+
+    const unique: StoredLeaderboardRecord[] = [];
+    for (const r of sorted) {
+      const key = r.playerId || r.nickname.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(r);
+      if (unique.length >= safeLimit) break;
+    }
+    return unique;
   }
 }
