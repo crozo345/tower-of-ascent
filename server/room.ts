@@ -16,6 +16,11 @@ import {
   atElectricPrize,
   atElectricReturn,
   ELECTRIC_DOOR_Y,
+  FIRE_START_POS,
+  inFireSlapZone,
+  atFireGate,
+  atFirePrize,
+  atFireReturn,
   WS_CLOSE_CODES,
   courtX,
   courtHalf,
@@ -88,7 +93,7 @@ function hookTarget(origin:V,aim:V,shapes:Collider[]){
     const distance=point.distanceTo(ray.origin);
     if(distance<=1.0||distance>=best)continue;
     const worldPt=point.applyQuaternion(c.quaternion).add(c.position);
-    if(Math.hypot(worldPt.x,worldPt.z)<19.6||inElectricSkyZone(worldPt.x,worldPt.y,worldPt.z)){
+    if(Math.hypot(worldPt.x,worldPt.z)<19.6||inElectricSkyZone(worldPt.x,worldPt.y,worldPt.z)||inFireSlapZone(worldPt.x,worldPt.y,worldPt.z)){
       best=distance;
       anchor=worldPt;
     }
@@ -119,7 +124,7 @@ const clamp=(n:unknown)=>typeof n==='number'&&Number.isFinite(n)?Math.max(-1,Mat
 export class Runner {
   player=new PlayerController(); map:ObstacleWorld; input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
   equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=2.5; swing=0; hit=0; pull=0;
-  shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; isBot=false;
+  shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; hasFireSlap=false; isBot=false;
   skinId='classic'; showHalo=true;
   ragdoll=0; slapActive=0;
   slapFx:{item:SlapItem;pos:XYZ;seq:number}|null=null;
@@ -158,6 +163,7 @@ export class Runner {
   note(message:string){this.send({type:'note',message});}
   sync(){const data=this.economy.account(this.id);
     this.hasTaser=data.owned.includes('taser');
+    this.hasFireSlap=data.owned.includes('slap_fire');
     this.pickedCoins.clear();
     for(const cid of data.picked)this.pickedCoins.add(cid);
     this.send({type:'account',...data});}
@@ -173,6 +179,16 @@ export class Runner {
     p.currentFloor=0;p.groundBelowY=0;
     this.send({type:'teleport',p:p.position.toArray(),yaw:p.facingYaw});
     this.note(enter?'enterArena':'leaveArena');
+  }
+  protected travelFire(enter:boolean){
+    this.stop();this.input=empty();this.shield=enter?2:0;this.portalCooldown=2.0;
+    const p=this.player;
+    p.velocity.set(0,0,0);p.grounded=true;p.groundCollider=null;p.isClimbing=false;p.activeLadder=null;
+    if(enter){p.position.set(FIRE_START_POS[0],FIRE_START_POS[1],FIRE_START_POS[2]);p.facingYaw=Math.PI;}
+    else{p.position.set(0,0.55,2.5);p.facingYaw=Math.PI;}
+    p.currentFloor=0;p.groundBelowY=0;
+    this.send({type:'teleport',p:p.position.toArray(),yaw:p.facingYaw});
+    this.note(enter?'enterFireSlap':'leaveArena');
   }
   protected triggerSlapSwing(others:Runner[]){
     if(this.paused||this.shocked>0||this.ragdoll>0||this.cooldown>0)return;
@@ -509,6 +525,31 @@ export class Runner {
       if(!this.isBot&&this.portalCooldown<=0&&p.position.y<2.2&&Math.hypot(p.position.x+12,p.position.z)<1.45){
         this.travel(true);
       }
+      // 5b. Lobby FREE FIRE SLAP portal -> Volcano 3D Sky Parkour!
+      if(!this.isBot&&this.portalCooldown<=0&&atFireGate(this.pos)){
+        this.travelFire(true);
+        return;
+      }
+      // 5c. Inside Fire Slap Volcano Sky Parkour: lava fall respawn, free Fire Slap prize & return portal!
+      if(inFireSlapZone(p.position.x,p.position.y,p.position.z)){
+        if(p.position.y<-2.2){
+          this.stop();p.velocity.set(0,0,0);p.grounded=true;p.groundCollider=null;
+          p.position.set(FIRE_START_POS[0],FIRE_START_POS[1],FIRE_START_POS[2]);p.facingYaw=Math.PI;
+          this.send({type:'teleport',p:p.position.toArray(),yaw:p.facingYaw});
+          return;
+        }
+        if(!this.hasFireSlap&&atFirePrize(this.pos)){
+          if(this.economy.unlockFree(this.id,'slap_fire')){
+            this.hasFireSlap=true;this.sync();this.stop();this.equipped='slap_fire';this.note('unlockedFireSlap');
+          }else{
+            this.hasFireSlap=true;
+          }
+        }
+        if(!this.isBot&&this.portalCooldown<=0&&atFireReturn(this.pos)){
+          this.travelFire(false);
+          return;
+        }
+      }
       // 6. Victory Summit Gate -> Increment Lap, Refresh Coins & Teleport to Spawn!
       if(p.position.y>=319.0&&Math.abs(p.position.x)<=3.4&&p.position.z>=8.2&&p.position.z<=12.4){
         this.economy.finish(this.id);
@@ -614,6 +655,26 @@ export class Runner {
     // Walk straight into the glowing SLAP ZONE portal doorway in Lobby to teleport automatically into the Glass Room (humans only)
     if(!this.isBot&&this.portalCooldown<=0&&p.position.y<2.2&&Math.hypot(p.position.x+12,p.position.z)<1.35){
       this.travel(true);
+    }
+    // Walk into FREE FIRE SLAP Volcano portal doorway in Lobby (humans only)
+    if(!this.isBot&&this.portalCooldown<=0&&atFireGate(this.pos)){
+      this.travelFire(true);
+    }
+    if(inFireSlapZone(p.position.x,p.position.y,p.position.z)){
+      if(p.position.y<-2.2){
+        this.stop();p.velocity.set(0,0,0);p.grounded=true;p.groundCollider=null;
+        p.position.set(FIRE_START_POS[0],FIRE_START_POS[1],FIRE_START_POS[2]);p.facingYaw=Math.PI;
+      }
+      if(!this.hasFireSlap&&atFirePrize(this.pos)){
+        if(this.economy.unlockFree(this.id,'slap_fire')){
+          this.hasFireSlap=true;this.sync();this.stop();this.equipped='slap_fire';this.note('unlockedFireSlap');
+        }else{
+          this.hasFireSlap=true;
+        }
+      }
+      if(!this.isBot&&this.portalCooldown<=0&&atFireReturn(this.pos)){
+        this.travelFire(false);
+      }
     }
     this.input.jumpJustPressed=false;
   }

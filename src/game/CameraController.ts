@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Collider, InputState } from '../types/game';
-import { inElectricSkyZone } from '../social/protocol';
+import { inElectricSkyZone, inFireSlapZone } from '../social/protocol';
 import { TOWER_RADIUS, TOWER_SIDES, VICTORY_Y } from './constants';
 
 const _target = new THREE.Vector3();
@@ -338,6 +338,7 @@ export class CameraController {
       // 1. Keep camera strictly inside tower shaft walls (exempt Slap Glass Arena & Floor 2-3 Electric Sky Parkour!)
       if (
         target.x > -30 &&
+        !inFireSlapZone(target.x, target.y, target.z) &&
         !inElectricSkyZone(target.x, target.y, target.z) &&
         !(target.z <= -15.5 && Math.abs(target.x) <= 4.5 && target.y >= 62.5 && target.y <= 74.0) &&
         py >= -2 &&

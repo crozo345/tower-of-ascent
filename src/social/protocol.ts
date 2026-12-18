@@ -221,6 +221,37 @@ export function atElectricReturn([x, y, z]: XYZ): boolean {
   );
 }
 
+// =========================================================================
+// Exterior "FREE FIRE SLAP" Volcanic Sky Parkour (Lobby NW Gate -> +X Sky Arena)
+// =========================================================================
+export const FIRE_LOBBY_GATE_POS: XYZ = [-8.2, 0, -7.8];
+export const FIRE_ARENA_X = 62;
+export const FIRE_START_POS: XYZ = [FIRE_ARENA_X, 0.55, 24.0];
+export const FIRE_PRIZE_POS: XYZ = [FIRE_ARENA_X, 4.4, -28.6];
+export const FIRE_RETURN_POS: XYZ = [FIRE_ARENA_X, 4.4, -32.2];
+
+export function inFireSlapZone(x: number, y: number, z: number): boolean {
+  return x >= FIRE_ARENA_X - 24 && x <= FIRE_ARENA_X + 24 && z >= -42 && z <= 36 && y >= -12 && y <= 28;
+}
+
+export function atFireGate([x, y, z]: XYZ): boolean {
+  return y < 2.2 && Math.hypot(x - FIRE_LOBBY_GATE_POS[0], z - FIRE_LOBBY_GATE_POS[2]) < 2.0;
+}
+
+export function atFirePrize([x, y, z]: XYZ): boolean {
+  return (
+    Math.hypot(x - FIRE_PRIZE_POS[0], z - FIRE_PRIZE_POS[2]) < 2.2 &&
+    Math.abs(y - FIRE_PRIZE_POS[1]) < 2.3
+  );
+}
+
+export function atFireReturn([x, y, z]: XYZ): boolean {
+  return (
+    Math.hypot(x - FIRE_RETURN_POS[0], z - FIRE_RETURN_POS[2]) < 1.75 &&
+    Math.abs(y - FIRE_RETURN_POS[1]) < 2.3
+  );
+}
+
 export interface Avatar {
   id: string;
   name: string;

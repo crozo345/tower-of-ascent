@@ -14,6 +14,8 @@ const messages:Record<string,string[]>={
   miss:['Aim closer (36m)','صوّب أقرب (٣٦م)'],
   arena:['Slap Zone only','بساحة الكف فقط'],
   enterArena:['Slap Zone','ساحة الكف'],
+  enterFireSlap:['Fire Slap Volcano!','بركان كف النار!'],
+  unlockedFireSlap:['Fire Slap Unlocked!','تم فتح كف النار مجاناً!'],
   leaveArena:['Lobby','اللوبي'],
   returnTower:['Floor 3','الطابق ٣'],
   nobody:['No player nearby','لا يوجد لاعب قريب'],

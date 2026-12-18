@@ -3,7 +3,15 @@ import { Vector3 as V } from 'three';
 import { Economy } from '../economy';
 import { BotRunner, Runner, createObstacleWorld } from '../room';
 import { BOT_ROSTER_POOL, getSharedNavGraph } from '../botAI';
-import { SLAP_SPECS, slapItems } from '../../src/social/protocol';
+import {
+  SLAP_SPECS,
+  slapItems,
+  FIRE_LOBBY_GATE_POS,
+  FIRE_START_POS,
+  FIRE_PRIZE_POS,
+  FIRE_RETURN_POS,
+  inFireSlapZone,
+} from '../../src/social/protocol';
 import { PlayerController } from '../../src/game/PlayerController';
 import { JUMP_VELOCITY } from '../../src/game/constants';
 
@@ -64,9 +72,9 @@ describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-F
 
   it('implements genuine gameplay mechanics for Electric, Fire, and Energy Special Parkour Zones', () => {
     const world = createObstacleWorld();
-    const electricPad = world.shapes.find((c) => c.zoneEffect === 'electric');
-    const firePad = world.shapes.find((c) => c.zoneEffect === 'fire');
-    const energyPad = world.shapes.find((c) => c.zoneEffect === 'energy');
+    const electricPad = world.shapes.find((c) => c.floorIndex === 4 && c.zoneEffect === 'electric');
+    const firePad = world.shapes.find((c) => c.floorIndex === 7 && c.zoneEffect === 'fire');
+    const energyPad = world.shapes.find((c) => c.floorIndex === 6 && c.zoneEffect === 'energy');
     expect(electricPad).toBeDefined();
     expect(firePad).toBeDefined();
     expect(energyPad).toBeDefined();
@@ -310,4 +318,51 @@ describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-F
     }
     db.db.close();
   }, 90_000);
+
+  it('FREE FIRE SLAP 3D Volcano Sky Parkour: lobby portal, lava fall respawn, free Fire Slap unlock & return portal', () => {
+    const db = new Economy(':memory:');
+    const world = createObstacleWorld();
+    const fireObs = world.shapes.filter((c) => c.id.startsWith('fire-obby-'));
+    expect(fireObs.length).toBe(10);
+    for (const c of fireObs) {
+      expect(inFireSlapZone(c.position.x, c.position.y, c.position.z)).toBe(true);
+      expect(Math.hypot(c.position.x, c.position.z)).toBeGreaterThan(40);
+    }
+
+    const notes: string[] = [];
+    const r = new Runner(db.identify()!.id, 'FireClimber', 'boy', db, (m: unknown) => {
+      const msg = m as { type?: string; message?: string };
+      if (msg.type === 'note' && msg.message) notes.push(msg.message);
+    }, false, world);
+
+    // 1. Enter Lobby FREE FIRE SLAP portal -> teleports to Volcano Start Sanctuary
+    r.portalCooldown = 0;
+    r.player.position.set(FIRE_LOBBY_GATE_POS[0], 0.5, FIRE_LOBBY_GATE_POS[2]);
+    r.tick(0.01, [r]);
+    expect(r.player.position.x).toBeCloseTo(FIRE_START_POS[0], 1);
+    expect(r.player.position.z).toBeCloseTo(FIRE_START_POS[2], 1);
+    expect(notes).toContain('enterFireSlap');
+
+    // 2. Fall into lava below -> respawns at Volcano Start Sanctuary
+    r.player.position.set(FIRE_START_POS[0], -3.0, 10);
+    r.tick(0.02, [r]);
+    expect(r.player.position.x).toBeCloseTo(FIRE_START_POS[0], 1);
+    expect(r.player.position.z).toBeCloseTo(FIRE_START_POS[2], 1);
+
+    // 3. Reach Prize Sanctuary pedestal -> unlocks Fire Slap FREE & equips it
+    expect(r.hasFireSlap).toBe(false);
+    r.player.position.set(FIRE_PRIZE_POS[0], FIRE_PRIZE_POS[1] + 0.1, FIRE_PRIZE_POS[2]);
+    r.tick(0.03, [r]);
+    expect(r.hasFireSlap).toBe(true);
+    expect(r.equipped).toBe('slap_fire');
+    expect(notes).toContain('unlockedFireSlap');
+
+    // 4. Step into Return Portal -> returns cleanly to Lobby
+    r.portalCooldown = 0;
+    r.player.position.set(FIRE_RETURN_POS[0], FIRE_RETURN_POS[1] + 0.1, FIRE_RETURN_POS[2]);
+    r.tick(0.04, [r]);
+    expect(r.player.position.x).toBeCloseTo(0, 1);
+    expect(r.player.position.z).toBeCloseTo(2.5, 1);
+    db.db.close();
+  });
 });

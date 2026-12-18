@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Collider } from '../types/game';
-import { inElectricSkyZone } from '../social/protocol';
+import { inElectricSkyZone, inFireSlapZone } from '../social/protocol';
 import {
   PLAYER_HEIGHT,
   PLAYER_RADIUS,
@@ -423,6 +423,7 @@ export function resolvePlayerCollisions(
     // 12-sided tower interior shaft wall containment (covers entire 320u tower + victory hall!)
     // Exempt the Floor 2-3 "FREE ELECTRIC" doorway opening & exterior aerial sky parkour zone.
     const inElectricDoorOrSky =
+      inFireSlapZone(feetPos.x, feetPos.y, feetPos.z) ||
       (feetPos.z <= -20.2 && inElectricSkyZone(feetPos.x, feetPos.y, feetPos.z)) ||
       (feetPos.z <= -16.5 &&
         Math.abs(feetPos.x) <= 2.35 &&

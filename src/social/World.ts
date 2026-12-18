@@ -6,7 +6,8 @@ import type {PlayerController,PlayerEvents} from '../game/PlayerController';
 import type {InputState} from '../types/game';
 import type {Account,Avatar,Frame,Item,JoinErrorCode,JoinRequest,RoomState} from './protocol';
 import {plaque,release,shop,toolModel,glassCourt} from './models';
-import {WS_CLOSE_CODES} from './protocol';
+import {buildFireSlapObbyVisuals,type FireSlapObbyHandle} from './FireSlapObbyBuilder';
+import {FIRE_START_POS,inFireSlapZone,WS_CLOSE_CODES} from './protocol';
 
 export type View={frame?:Frame;account?:Account;room?:RoomState;error?:JoinErrorCode;notice?:string;stamp?:number};
 class Visual {
@@ -228,7 +229,7 @@ export class World {
   private readonly playerShowHalo:boolean;
   private readonly request?:JoinRequest;
   private readonly fx:(s:string)=>void;
-  private socket!:WebSocket;private visuals=new Map<string,Visual>();private stall=shop();private scene:T.Scene;
+  private socket!:WebSocket;private visuals=new Map<string,Visual>();private stall=shop();private fireObby:FireSlapObbyHandle=buildFireSlapObbyVisuals();private scene:T.Scene;
   private tower:BuiltTower;private publish:(v:View)=>void;private next=0;private stopped=false;
   private updateAt=0;private timeout:number|null=null;private lastUI=0;
   view:View={};down=false;up=false;blocked=false;
@@ -252,7 +253,8 @@ export class World {
     this.url=url;this.playerName=name;this.playerSkin=skin;this.playerSkinId=skinId;this.playerShowHalo=showHalo;this.request=request;this.fx=fx;
     this.scene=scene;this.tower=tower;this.publish=publish;
     this.court.visible=false;
-    scene.add(this.stall.g,this.court);
+    this.fireObby.arenaGroup.visible=false;
+    scene.add(this.stall.g,this.court,this.fireObby.gateGroup,this.fireObby.arenaGroup);
     this.connect();
   }
   private connect(){
@@ -676,9 +678,16 @@ export class World {
     }
     // Update visual effects once per render frame (coins, sky realm, bounce rings, shop stall)
     this.tower.updateEffects(dt,this.displayTime);
-    this.stall.g.visible=p.currentFloor<2 && p.position.x > -30;
+    this.stall.g.visible=p.currentFloor<2 && p.position.x > -30 && p.position.x < 30;
     this.court.visible=p.position.x < -25;
+    this.fireObby.gateGroup.visible=p.currentFloor<2 && p.position.x > -30 && p.position.x < 30;
+    this.fireObby.arenaGroup.visible=p.position.x > 30;
     if(this.stall.g.visible)this.stall.tick(this.displayTime);
+    if(this.fireObby.gateGroup.visible||this.fireObby.arenaGroup.visible)this.fireObby.update(this.displayTime);
+    if(inFireSlapZone(p.position.x,p.position.y,p.position.z)&&p.position.y<-2.2){
+      p.position.set(FIRE_START_POS[0],FIRE_START_POS[1],FIRE_START_POS[2]);
+      p.velocity.set(0,0,0);p.grounded=true;p.groundCollider=null;p.facingYaw=Math.PI;
+    }
 
     // Report clean local state to server at 20Hz (50ms) so other players see us smoothly!
     if(now>=this.next){
@@ -715,5 +724,6 @@ export class World {
     this.visuals.forEach(v=>v.dispose());
     release(this.stall.g);
     release(this.court);
+    this.fireObby.dispose();
   }
 }

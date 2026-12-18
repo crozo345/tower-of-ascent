@@ -208,6 +208,145 @@ export function buildTenExpandedFloors(): FloorBuildData[] {
       if (i % 2 === 0) addCoin(obs, `coin-f1-hi-${i}`, pos[0], y + 1.1, pos[2]);
     }
 
+    // =========================================================================
+    // EXTERIOR 3D VOLCANO SKY PARKOUR ("FREE FIRE SLAP" — Lobby NW Portal -> X=+62)
+    // Deliberately excluded from main tower criticalPath so Floors 1-10 audit stays pure.
+    // =========================================================================
+    const fx = 62;
+    obs.push(
+      {
+        id: 'fire-obby-start',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx, -0.45, 24.0],
+        size: [6.4, 0.9, 6.4],
+        color: '#2b1917',
+        inlay: true,
+      },
+      {
+        id: 'fire-obby-pad-1',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx, 0.15, 16.4],
+        size: [3.4, 0.7, 3.4],
+        color: '#451a03',
+        emissive: '#ea580c',
+        emissiveIntensity: 0.25,
+        inlay: true,
+        zoneEffect: 'fire',
+      },
+      {
+        id: 'fire-obby-beam-2',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx, 0.75, 9.6],
+        size: [1.6, 0.65, 5.2],
+        color: '#7c2d12',
+        emissive: '#f97316',
+        emissiveIntensity: 0.35,
+      },
+      {
+        id: 'fire-obby-pad-3',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx - 2.8, 1.35, 3.4],
+        size: [2.8, 0.7, 2.8],
+        color: '#451a03',
+        emissive: '#dc2626',
+        emissiveIntensity: 0.28,
+        inlay: true,
+        zoneEffect: 'fire',
+      },
+      {
+        id: 'fire-obby-pad-4',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx + 2.8, 1.85, -1.2],
+        size: [2.8, 0.7, 2.8],
+        color: '#451a03',
+        emissive: '#ea580c',
+        emissiveIntensity: 0.28,
+        inlay: true,
+        zoneEffect: 'fire',
+      },
+      {
+        id: 'fire-obby-shuttle-5',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx, 2.35, -6.8],
+        size: [3.0, 0.65, 3.0],
+        color: '#b91c1c',
+        emissive: '#f97316',
+        emissiveIntensity: 0.38,
+        motion: {
+          type: 'linear',
+          axis: [1, 0, 0],
+          amplitude: 2.6,
+          speed: 1.4,
+          phase: 0,
+        },
+      },
+      {
+        id: 'fire-obby-blink-6',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx - 2.2, 2.9, -12.2],
+        size: [2.6, 0.6, 2.6],
+        color: '#f97316',
+        emissive: '#ea580c',
+        emissiveIntensity: 0.45,
+        motion: {
+          type: 'blink',
+          onDuration: 2.4,
+          warnDuration: 0.75,
+          offDuration: 1.15,
+          phase: 0,
+        },
+      },
+      {
+        id: 'fire-obby-blink-7',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx + 2.2, 3.35, -16.8],
+        size: [2.6, 0.6, 2.6],
+        color: '#ef4444',
+        emissive: '#dc2626',
+        emissiveIntensity: 0.45,
+        motion: {
+          type: 'blink',
+          onDuration: 2.4,
+          warnDuration: 0.75,
+          offDuration: 1.15,
+          phase: 1.6,
+        },
+      },
+      {
+        id: 'fire-obby-beam-8',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx, 3.75, -22.2],
+        size: [1.55, 0.6, 4.8],
+        color: '#9a3412',
+        emissive: '#fb923c',
+        emissiveIntensity: 0.42,
+      },
+      {
+        id: 'fire-obby-prize-island',
+        shape: 'box',
+        kind: 'solid',
+        position: [fx, 3.85, -30.2],
+        size: [9.4, 1.1, 8.8],
+        color: '#2b1917',
+        emissive: '#7c2d12',
+        emissiveIntensity: 0.2,
+        inlay: true,
+      }
+    );
+    addCoin(obs, 'coin-fire-obby-1', fx, 1.65, 16.4);
+    addCoin(obs, 'coin-fire-obby-2', fx - 2.8, 2.85, 3.4);
+    addCoin(obs, 'coin-fire-obby-3', fx + 2.8, 3.35, -1.2);
+    addCoin(obs, 'coin-fire-obby-4', fx, 5.2, -22.2);
+
     results.push({ floorIndex: 1, obstacles: obs, criticalPath: path });
   }
 
