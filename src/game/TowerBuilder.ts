@@ -725,9 +725,89 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
         });
       } else if (kind !== 'victory') {
         const isBlink = spec.motion?.type === 'blink';
-        const asset = summitObstacle(spec, floor.floorIndex, disposableMats);
-        const { mesh, blinkMaterial } = asset ? { mesh: asset, blinkMaterial: isBlink ? asset.material : undefined }
-          : platformKit.createObstacleMesh(spec, isBlink);
+        const isFireObby = spec.id.startsWith('fire-obby-');
+        let mesh: THREE.Object3D;
+        let blinkMaterial: THREE.MeshStandardMaterial | undefined;
+        if (isFireObby) {
+          const w = spec.size?.[0] ?? 2.8;
+          const h = spec.size?.[1] ?? 0.7;
+          const d = spec.size?.[2] ?? 2.8;
+          const g = new THREE.Group();
+          const matBase = new THREE.MeshStandardMaterial({
+            color: spec.id.includes('shuttle') ? '#5c1a0f' : spec.id.includes('blink') ? '#9a3412' : '#241b19',
+            roughness: 0.78,
+            metalness: 0.22,
+            emissive: spec.emissive ?? (isBlink ? '#ea580c' : '#3b1008'),
+            emissiveIntensity: isBlink ? 0.58 : spec.emissiveIntensity ?? 0.22,
+          });
+          disposableMats.push(matBase);
+          const bodyGeo = new THREE.BoxGeometry(w, h, d);
+          disposableGeoms.push(bodyGeo);
+          const body = new THREE.Mesh(bodyGeo, matBase);
+          body.castShadow = true;
+          body.receiveShadow = true;
+          g.add(body);
+          if (isBlink) blinkMaterial = matBase;
+
+          // Beveled molten magma collar around top edge (zero icy-blue inlay!)
+          const rimMat = new THREE.MeshBasicMaterial({
+            color: isBlink ? '#fde047' : spec.id.includes('shuttle') ? '#fb923c' : '#f97316',
+          });
+          disposableMats.push(rimMat);
+          const rimGeoX = new THREE.BoxGeometry(w + 0.08, 0.1, 0.12);
+          const rimGeoZ = new THREE.BoxGeometry(0.12, 0.1, d + 0.08);
+          disposableGeoms.push(rimGeoX, rimGeoZ);
+          for (const sz of [-d / 2, d / 2]) {
+            const r = new THREE.Mesh(rimGeoX, rimMat);
+            r.position.set(0, h / 2 - 0.04, sz);
+            g.add(r);
+          }
+          for (const sx of [-w / 2, w / 2]) {
+            const r = new THREE.Mesh(rimGeoZ, rimMat);
+            r.position.set(sx, h / 2 - 0.04, 0);
+            g.add(r);
+          }
+
+          // Top volcanic basalt stepping slab
+          const topMat = new THREE.MeshStandardMaterial({
+            color: spec.id.includes('prize') || spec.id.includes('start') ? '#312321' : '#3a231e',
+            roughness: 0.68,
+            metalness: 0.28,
+          });
+          disposableMats.push(topMat);
+          const topGeo = new THREE.BoxGeometry(Math.max(0.4, w - 0.26), 0.08, Math.max(0.4, d - 0.26));
+          disposableGeoms.push(topGeo);
+          const top = new THREE.Mesh(topGeo, topMat);
+          top.position.set(0, h / 2 + 0.01, 0);
+          top.receiveShadow = true;
+          g.add(top);
+
+          // Sculpted jagged volcanic rock keel underneath static floating platforms
+          if (!spec.motion) {
+            const keelR = Math.min(w, d) * 0.48;
+            const keelH = spec.id.includes('prize') || spec.id.includes('start') ? 2.6 : 1.5;
+            const keelGeo = new THREE.ConeGeometry(keelR, keelH, 6);
+            keelGeo.rotateX(Math.PI);
+            disposableGeoms.push(keelGeo);
+            const keelMat = new THREE.MeshStandardMaterial({
+              color: '#1b1413',
+              roughness: 0.92,
+              metalness: 0.1,
+            });
+            disposableMats.push(keelMat);
+            const keel = new THREE.Mesh(keelGeo, keelMat);
+            keel.position.set(0, -h / 2 - keelH / 2 + 0.1, 0);
+            g.add(keel);
+          }
+          mesh = g;
+        } else {
+          const asset = summitObstacle(spec, floor.floorIndex, disposableMats);
+          const built = asset
+            ? { mesh: asset, blinkMaterial: isBlink ? asset.material : undefined }
+            : platformKit.createObstacleMesh(spec, isBlink);
+          mesh = built.mesh;
+          blinkMaterial = built.blinkMaterial;
+        }
         mesh.position.copy(pos);
         mesh.quaternion.copy(quat);
 

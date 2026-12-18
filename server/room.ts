@@ -125,6 +125,7 @@ export class Runner {
   player=new PlayerController(); map:ObstacleWorld; input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
   equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=2.5; swing=0; hit=0; pull=0;
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; hasFireSlap=false; isBot=false;
+  qaHoldUntil=0;
   skinId='classic'; showHalo=true;
   ragdoll=0; slapActive=0;
   slapFx:{item:SlapItem;pos:XYZ;seq:number}|null=null;
@@ -276,6 +277,22 @@ export class Runner {
     }
     if(this.paused)return;
     if(this.shocked>0||this.ragdoll>0)return;
+    if(m.type==='qa_fire'&&!this.isBot){
+      this.travelFire(true);
+      this.hasFireSlap=true;
+      this.economy.unlockFree(this.id,'slap_fire');
+      this.sync();
+      this.equipped='slap_fire';
+      const dummy=others.find(o=>o!==this&&o.isBot);
+      if(dummy){
+        dummy.qaHoldUntil=performance.now()+35000;
+        dummy.shield=0;dummy.ragdoll=0;dummy.shocked=0;dummy.stop();
+        dummy.player.velocity.set(0,0,0);dummy.player.grounded=true;dummy.player.groundCollider=null;
+        dummy.player.position.set(FIRE_START_POS[0],FIRE_START_POS[1],FIRE_START_POS[2]-2.3);
+        dummy.player.facingYaw=0;dummy.yaw=0;
+      }
+      return;
+    }
     if(m.type==='enter'&&atGate(this.pos)){this.travel(true);return;}
     if(m.type==='leave'&&arena(this.pos)){this.travel(false);return;}
     if(m.type==='devCoins'&&process.env.NODE_ENV!=='production'){
@@ -726,6 +743,11 @@ export class BotRunner extends Runner {
   stepAI(t:number,others:Runner[]=[]){
     this.last=performance.now();
     this.paused=false;
+    if(this.qaHoldUntil>this.last){
+      this.input=empty();
+      this.tick(t,others);
+      return;
+    }
     this.brain.update(
       this,
       step,

@@ -309,6 +309,9 @@ export class World {
         this.view.error=undefined;
         if(m.room)this.view.room=m.room;
         try{localStorage.setItem(key,m.token)}catch{socket.close()}
+        if(new URLSearchParams(window.location.search).get('qa')==='fire'){
+          this.send({type:'qa_fire'});
+        }
         this.flush();
         return;
       }
