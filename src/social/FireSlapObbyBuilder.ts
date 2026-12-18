@@ -397,10 +397,11 @@ export function buildFireSlapObbyVisuals(): FireSlapObbyHandle {
   dais.position.y = 0.12;
   gateGroup.add(dais);
 
-  const daisRing = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.1, 10, 28), magmaMat);
-  daisRing.rotation.x = Math.PI / 2;
-  daisRing.position.y = 0.24;
-  gateGroup.add(daisRing);
+  // Clean soft glowing floor aura (replaces harsh torus dais ring!)
+  const daisGlow = new THREE.Sprite(glowSpriteMat);
+  daisGlow.scale.set(5.4, 5.4, 1);
+  daisGlow.position.set(0, 1.3, 0.15);
+  gateGroup.add(daisGlow);
 
   for (const sx of [-1.85, 1.85]) {
     const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 4.9, 1.05), obsidianMat);
@@ -442,10 +443,20 @@ export function buildFireSlapObbyVisuals(): FireSlapObbyHandle {
   gateDisc.position.set(0, 2.45, 0);
   gateGroup.add(gateDisc);
 
-  const gateVortex = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.09, 10, 28), magmaMat);
-  gateVortex.position.set(0, 2.45, 0.05);
-  gateGroup.add(gateVortex);
-  spinningRings.push({ mesh: gateVortex, ax: 0, ay: 0, az: 1.4 });
+  // Clean upward volumetric energy sheen inside portal doorway (zero floating circle!)
+  const portalBeamMat = track(
+    new THREE.MeshBasicMaterial({
+      color: '#fb923c',
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  const portalBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.45, 4.2, 14, 1, true), portalBeamMat);
+  portalBeam.position.set(0, 2.15, 0);
+  gateGroup.add(portalBeam);
 
   const gateSignTex = track(
     makeCanvasTexture(768, 224, (ctx, w, h) => {
@@ -490,10 +501,11 @@ export function buildFireSlapObbyVisuals(): FireSlapObbyHandle {
   gateGlove.position.set(0, 7.2, 0);
   gateGroup.add(gateGlove);
 
-  const gateHalo1 = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.06, 8, 28), magmaMat);
-  gateHalo1.position.set(0, 7.2, 0);
-  gateGroup.add(gateHalo1);
-  spinningRings.push({ mesh: gateHalo1, ax: 1.4, ay: 1.8, az: 0.4 });
+  // Clean volumetric fire aura behind floating glove (replaces spinning torus hoop!)
+  const gateAura = new THREE.Sprite(glowSpriteMat);
+  gateAura.scale.set(3.8, 3.8, 1);
+  gateAura.position.set(0, 7.2, 0);
+  gateGroup.add(gateAura);
 
   // =========================================================================
   // 2. DRAMATIC VOLCANIC SKY BACKDROP DOME & ORGANIC LAVA SEA
@@ -616,15 +628,33 @@ export function buildFireSlapObbyVisuals(): FireSlapObbyHandle {
   prizeGlove.position.set(0, 1.88, 0);
   prizeGroup.add(prizeGlove);
 
-  const prizeHaloA = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.06, 8, 28), magmaMat);
-  prizeHaloA.position.y = 1.88;
-  prizeGroup.add(prizeHaloA);
-  spinningRings.push({ mesh: prizeHaloA, ax: 1.5, ay: 1.2, az: 0.3 });
+  // Clean volumetric fire aura + rising energy light beam + swirling ember sparks (zero crossing hoops!)
+  const prizeAura = new THREE.Sprite(glowSpriteMat);
+  prizeAura.scale.set(4.6, 4.6, 1);
+  prizeAura.position.y = 1.9;
+  prizeGroup.add(prizeAura);
 
-  const prizeHaloB = new THREE.Mesh(new THREE.TorusGeometry(1.68, 0.05, 8, 28), goldMat);
-  prizeHaloB.position.y = 1.88;
-  prizeGroup.add(prizeHaloB);
-  spinningRings.push({ mesh: prizeHaloB, ax: -1.1, ay: 1.7, az: -0.5 });
+  const prizeBeam = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 0.72, 3.4, 14, 1, true), portalBeamMat);
+  prizeBeam.position.y = 1.7;
+  prizeGroup.add(prizeBeam);
+
+  const swirlCount = 26;
+  const swirlPos = new Float32Array(swirlCount * 3);
+  const swirlGeo = track(new THREE.BufferGeometry());
+  swirlGeo.setAttribute('position', new THREE.BufferAttribute(swirlPos, 3));
+  const swirlMat = track(
+    new THREE.PointsMaterial({
+      map: glowTex,
+      color: '#fde047',
+      size: 0.55,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const swirlPoints = new THREE.Points(swirlGeo, swirlMat);
+  prizeGroup.add(swirlPoints);
 
   const prizeSignTex = track(
     makeCanvasTexture(768, 152, (ctx, w, h) => {
@@ -734,6 +764,16 @@ export function buildFireSlapObbyVisuals(): FireSlapObbyHandle {
     if (arenaGroup.visible) {
       lavaTex.offset.y = (t * 0.032) % 1;
       lavaTex.offset.x = Math.sin(t * 0.16) * 0.04;
+
+      // Animate rising swirling ember sparks around the Prize Fire Slap Glove
+      const sAttr = swirlGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < swirlCount; i++) {
+        const cycle = (t * 0.85 + i / swirlCount) % 1;
+        const a = cycle * Math.PI * 5 + i * 0.65;
+        const rad = 0.85 + Math.sin(cycle * Math.PI) * 0.65;
+        sAttr.setXYZ(i, Math.cos(a) * rad, 0.55 + cycle * 2.8, Math.sin(a) * rad);
+      }
+      sAttr.needsUpdate = true;
 
       const attr = emberGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < emberCount; i++) {

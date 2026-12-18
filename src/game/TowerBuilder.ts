@@ -623,13 +623,46 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
   const coinVisuals: { collider: Collider; mesh: THREE.Object3D; baseY: number; phase: number }[] = [];
   const bounceRings: { ring: THREE.Mesh; baseY: number; phase: number }[] = [];
   const zoneRings: { ring: THREE.Mesh; zone: 'electric' | 'fire' | 'energy'; floorIndex: number; phase: number }[] = [];
-  const zoneRingGeom = new THREE.TorusGeometry(1.0, 0.055, 6, 20);
-  zoneRingGeom.rotateX(Math.PI / 2);
+  // Replace cluttered floating torus hoops with sleek flat soft-glow energy decals lying flush on pads!
+  const zoneGlowCanvas = document.createElement('canvas');
+  zoneGlowCanvas.width = 128;
+  zoneGlowCanvas.height = 128;
+  const zgCtx = zoneGlowCanvas.getContext('2d')!;
+  const zg = zgCtx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  zg.addColorStop(0, 'rgba(255,255,255,0.68)');
+  zg.addColorStop(0.55, 'rgba(255,255,255,0.22)');
+  zg.addColorStop(1, 'rgba(255,255,255,0)');
+  zgCtx.fillStyle = zg;
+  zgCtx.fillRect(0, 0, 128, 128);
+  const zoneGlowTex = new THREE.CanvasTexture(zoneGlowCanvas);
+  const zoneRingGeom = new THREE.PlaneGeometry(1.9, 1.9);
+  zoneRingGeom.rotateX(-Math.PI / 2);
   disposableGeoms.push(zoneRingGeom);
   const zoneMats = {
-    electric: new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72 }),
-    fire: new THREE.MeshBasicMaterial({ color: '#fb923c', transparent: true, opacity: 0.78 }),
-    energy: new THREE.MeshBasicMaterial({ color: '#c084fc', transparent: true, opacity: 0.72 }),
+    electric: new THREE.MeshBasicMaterial({
+      map: zoneGlowTex,
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    fire: new THREE.MeshBasicMaterial({
+      map: zoneGlowTex,
+      color: '#f97316',
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    energy: new THREE.MeshBasicMaterial({
+      map: zoneGlowTex,
+      color: '#c084fc',
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
   };
   disposableMats.push(zoneMats.electric, zoneMats.fire, zoneMats.energy);
   const cpIdToHandle = new Map<number, CheckpointPadHandle>();
@@ -827,7 +860,7 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
           bounceRings.push({ ring: bRing, baseY: pos.y + 0.25, phase: bounceRings.length * 1.4 });
         }
 
-        if (zoneEffect && !spec.motion) {
+        if (zoneEffect && !spec.motion && !isFireObby) {
           const rad =
             spec.shape === 'sphere'
               ? (spec.radius ?? 1.2) * 0.92
@@ -836,10 +869,10 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
                 : Math.max(spec.size?.[0] ?? 2.2, spec.size?.[2] ?? 2.2) * 0.48;
           const topOff =
             spec.shape === 'sphere'
-              ? (spec.radius ?? 1.2) * 0.72
+              ? (spec.radius ?? 1.2) * 0.76
               : spec.shape === 'cylinder'
-                ? (spec.height ?? 1) * 0.5 + 0.05
-                : (spec.size?.[1] ?? 0.7) * 0.5 + 0.04;
+                ? (spec.height ?? 1) * 0.5 + 0.04
+                : (spec.size?.[1] ?? 0.7) * 0.5 + 0.03;
           const zRing = new THREE.Mesh(zoneRingGeom, zoneMats[zoneEffect]);
           zRing.position.set(pos.x, pos.y + topOff, pos.z);
           zRing.scale.set(rad, 1, rad);
@@ -1013,16 +1046,10 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
       (br.ring.material as THREE.MeshBasicMaterial).opacity = 1 - pulse;
     }
 
-    // Subtle Special Parkour Zone shimmer (Electric cyan pulse, Fire heat flicker, Energy harmonic wave)
-    zoneMats.electric.opacity = 0.52 + Math.abs(Math.sin(simTime * 6.5)) * 0.36;
-    zoneMats.fire.opacity = 0.56 + Math.abs(Math.sin(simTime * 4.8 + 1.1)) * 0.34;
-    zoneMats.energy.opacity = 0.50 + Math.abs(Math.sin(simTime * 3.2 + 2.2)) * 0.36;
-    for (let i = 0; i < zoneRings.length; i++) {
-      const zr = zoneRings[i];
-      if (floorGroups[zr.floorIndex]?.visible) {
-        zr.ring.rotation.y = simTime * (zr.zone === 'electric' ? 2.4 : zr.zone === 'fire' ? -1.2 : 1.5) + zr.phase;
-      }
-    }
+    // Subtle Special Parkour Zone soft top-glow breathing (zero cluttered spinning hoops!)
+    zoneMats.electric.opacity = 0.28 + Math.abs(Math.sin(simTime * 5.2)) * 0.26;
+    zoneMats.fire.opacity = 0.30 + Math.abs(Math.sin(simTime * 4.2 + 1.1)) * 0.28;
+    zoneMats.energy.opacity = 0.26 + Math.abs(Math.sin(simTime * 2.8 + 2.2)) * 0.26;
 
     // Update Floor 2-3 FREE ELECTRIC portal arcs, shaking figurine & floating Taser pedestal
     if (floorGroups[3].visible) {

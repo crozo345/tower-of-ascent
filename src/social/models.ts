@@ -191,20 +191,22 @@ export function toolModel(item: Item) {
 
     // 4. Ability-Specific Sculpted Signature Geometry!
     if (isElectric) {
-      // Twin tesla voltage rings + glowing cyan-gold spark arcs
+      // Sleek floating crystalline electric spark shards (replaces wire torus coils!)
       const arcGroup = new T.Group();
       arcGroup.name = 'slapArcs';
-      for (const yOff of [-0.04, 0.22]) {
-        const coil = part(arcGroup, new T.TorusGeometry(0.32, 0.018, 6, 20), 0x38bdf8, 0, yOff, 0, {
-          emissive: 0x38bdf8,
-          emissiveIntensity: 1.5,
-        });
-        coil.rotation.x = Math.PI / 2;
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const shard = part(
+          arcGroup,
+          new T.OctahedronGeometry(0.055, 0),
+          i % 2 === 0 ? 0x38bdf8 : 0xfef08a,
+          Math.cos(a) * 0.34,
+          0.16 + (i % 2) * 0.16,
+          Math.sin(a) * 0.24,
+          { emissive: i % 2 === 0 ? 0x38bdf8 : 0xfef08a, emissiveIntensity: 1.9 }
+        );
+        shard.scale.set(0.7, 1.8, 0.7);
       }
-      part(arcGroup, new T.OctahedronGeometry(0.08), 0xfef08a, 0, 0.56, 0, {
-        emissive: 0xfef08a,
-        emissiveIntensity: 1.8,
-      });
       g.add(arcGroup);
     } else if (isFire) {
       // Blazing sculpted 3D flame crown tips rising above fingers!
@@ -225,12 +227,23 @@ export function toolModel(item: Item) {
       box(g, brass, 0, 0.06, 0, 0.56, 0.16, 0.25, 0.03);
       g.scale.setScalar(1.24);
     } else if (isRainbow) {
-      // Orbiting prismatic crystal halo ring around glove
-      const ring = part(g, new T.TorusGeometry(0.35, 0.022, 8, 24), 0xf0abfc, 0, 0.18, 0, {
-        emissive: 0x38bdf8,
-        emissiveIntensity: 1.3,
-      });
-      ring.rotation.x = 0.65;
+      // Floating prismatic diamond crystal sparkles (replaces wire halo ring!)
+      const prismColors = [0xff4d6d, 0xfbbf24, 0x34d399, 0x38bdf8, 0xc084fc];
+      const sparkGroup = new T.Group();
+      sparkGroup.name = 'slapArcs';
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        part(
+          sparkGroup,
+          new T.OctahedronGeometry(0.06, 0),
+          prismColors[i],
+          Math.cos(a) * 0.36,
+          0.22 + Math.sin(a * 2) * 0.12,
+          Math.sin(a) * 0.22,
+          { emissive: prismColors[i], emissiveIntensity: 1.7 }
+        );
+      }
+      g.add(sparkGroup);
     }
 
     // Bold Star Emblem on BOTH front palm & back of glove
