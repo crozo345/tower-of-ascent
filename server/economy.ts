@@ -1,8 +1,9 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {createRequire} from 'node:module';
 const sqlite:typeof import('node:sqlite')=createRequire(import.meta.url)('node:sqlite');
-import {randomUUID, randomBytes,createHash} from 'node:crypto';
+import {randomUUID, randomBytes, createHash, scryptSync, timingSafeEqual} from 'node:crypto';
 import {buyableItems,prices,type BuyableItem,type Item,type Account} from '../src/social/protocol';
+import {sanitizeOutfit, type CharacterOutfit} from '../src/game/outfit';
 import {
   ACHIEVEMENTS,
   ACHIEVEMENT_MAP,
@@ -31,6 +32,21 @@ export type ProgressEvent =
 
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
 
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString('hex');
+  const key = scryptSync(password, salt, 32).toString('hex');
+  return `${salt}:${key}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, keyHex] = stored.split(':');
+  if (!salt || !keyHex) return false;
+  const derived = scryptSync(password, salt, 32);
+  const expected = Buffer.from(keyHex, 'hex');
+  if (derived.length !== expected.length) return false;
+  return timingSafeEqual(derived, expected);
+}
+
 /** Strict English online name: starts with A-Z, 3..16 chars of A-Z, 0-9, _, - */
 export const ENGLISH_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{2,15}$/;
 
@@ -53,8 +69,18 @@ export class Economy {
     } catch {
       // Column already exists on migrated databases
     }
+    for (const col of ['username TEXT', 'password_hash TEXT', 'outfit_json TEXT']) {
+      try {
+        this.db.exec(`ALTER TABLE players ADD COLUMN ${col}`);
+      } catch {
+        // Already exists
+      }
+    }
     this.db.exec(
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_players_name_nocase ON players(LOWER(name)) WHERE name IS NOT NULL'
+    );
+    this.db.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_players_username_nocase ON players(LOWER(username)) WHERE username IS NOT NULL'
     );
     // TASK 06: Persistent Player Progression, Daily Missions & Achievements (preserves 100% of existing player rows!)
     this.db.exec(`
@@ -473,13 +499,139 @@ export class Economy {
     }
   }
   account(id:string):Account{
-    const row=this.db.prepare('SELECT coins,lap,name FROM players WHERE id=?').get(id)!;
+    const row=this.db.prepare('SELECT coins,lap,name,username,outfit_json FROM players WHERE id=?').get(id)!;
     const prefix=`lap:${row.lap}:`;
+    let outfit: CharacterOutfit | undefined;
+    if (typeof row.outfit_json === 'string' && row.outfit_json) {
+      try {
+        outfit = sanitizeOutfit(JSON.parse(row.outfit_json));
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
     return {
       coins:Number(row.coins),
       owned:this.db.prepare('SELECT item FROM inventory WHERE player=?').all(id).map(r=>r.item as Item),
       picked:this.db.prepare('SELECT ref FROM ledger WHERE player=? AND ref LIKE ?').all(id,prefix+'%').map(r=>String(r.ref).slice(prefix.length)),
       name:typeof row.name==='string'?row.name:undefined,
+      username:typeof row.username==='string'?row.username:undefined,
+      outfit,
+    };
+  }
+  saveOutfit(id: string, raw: unknown): CharacterOutfit {
+    const clean = sanitizeOutfit(raw);
+    this.db.prepare('UPDATE players SET outfit_json=? WHERE id=?').run(JSON.stringify(clean), id);
+    return clean;
+  }
+  getOutfit(id: string): CharacterOutfit | null {
+    const row = this.db.prepare('SELECT outfit_json FROM players WHERE id=?').get(id);
+    if (!row || typeof row.outfit_json !== 'string' || !row.outfit_json) return null;
+    try {
+      return sanitizeOutfit(JSON.parse(row.outfit_json));
+    } catch {
+      return null;
+    }
+  }
+  registerAccount(
+    rawUsername: string,
+    password: string,
+    guestToken?: string,
+    outfit?: unknown
+  ):
+    | { ok: true; token: string; id: string; username: string; name: string; outfit: CharacterOutfit | null; account: Account; progression: ProgressionSnapshot }
+    | { ok: false; error: 'invalid_username' | 'weak_password' | 'username_taken' } {
+    const username = rawUsername.trim();
+    if (!isValidEnglishName(username)) return { ok: false, error: 'invalid_username' };
+    if (typeof password !== 'string' || password.length < 6 || password.length > 72) {
+      return { ok: false, error: 'weak_password' };
+    }
+    const taken = this.db.prepare('SELECT id FROM players WHERE LOWER(username)=LOWER(?)').get(username);
+    if (taken) return { ok: false, error: 'username_taken' };
+
+    const pwHash = hashPassword(password);
+    const cleanOutfit = outfit ? sanitizeOutfit(outfit) : null;
+    const outfitJson = cleanOutfit ? JSON.stringify(cleanOutfit) : null;
+
+    // Upgrade existing guest row if valid token belongs to an unregistered guest (preserves coins, XP, inventory!)
+    let id: string | null = null;
+    let token: string | null = null;
+    if (guestToken) {
+      const existing = this.db
+        .prepare('SELECT id, username FROM players WHERE identity=?')
+        .get(hash(guestToken));
+      if (existing && !existing.username) {
+        id = String(existing.id);
+        token = guestToken;
+      }
+    }
+
+    if (!id || !token) {
+      id = randomUUID();
+      token = randomBytes(32).toString('hex');
+      this.db
+        .prepare('INSERT INTO players(id, identity, username, password_hash, outfit_json) VALUES(?,?,?,?,?)')
+        .run(id, hash(token), username, pwHash, outfitJson);
+    } else {
+      this.db
+        .prepare('UPDATE players SET username=?, password_hash=?, outfit_json=COALESCE(?, outfit_json) WHERE id=?')
+        .run(username, pwHash, outfitJson, id);
+    }
+    const name = this.ensureName(id, username);
+    return {
+      ok: true,
+      token,
+      id,
+      username,
+      name,
+      outfit: this.getOutfit(id),
+      account: this.account(id),
+      progression: this.getProgression(id),
+    };
+  }
+  loginAccount(
+    rawUsername: string,
+    password: string
+  ):
+    | { ok: true; token: string; id: string; username: string; name: string; outfit: CharacterOutfit | null; account: Account; progression: ProgressionSnapshot }
+    | { ok: false; error: 'invalid_credentials' } {
+    const username = rawUsername.trim();
+    if (!username || typeof password !== 'string') return { ok: false, error: 'invalid_credentials' };
+    const row = this.db
+      .prepare('SELECT id, username, name, password_hash FROM players WHERE LOWER(username)=LOWER(?)')
+      .get(username);
+    if (!row || typeof row.password_hash !== 'string' || !verifyPassword(password, row.password_hash)) {
+      return { ok: false, error: 'invalid_credentials' };
+    }
+    const id = String(row.id);
+    // Rotate session token cleanly on login so the recovered browser connects as this exact player!
+    const token = randomBytes(32).toString('hex');
+    this.db.prepare('UPDATE players SET identity=? WHERE id=?').run(hash(token), id);
+    const name = this.ensureName(id, String(row.username));
+    return {
+      ok: true,
+      token,
+      id,
+      username: String(row.username),
+      name,
+      outfit: this.getOutfit(id),
+      account: this.account(id),
+      progression: this.getProgression(id),
+    };
+  }
+  getAuthProfile(token: string) {
+    if (!token) return null;
+    const row = this.db
+      .prepare('SELECT id, username, name FROM players WHERE identity=?')
+      .get(hash(token));
+    if (!row) return null;
+    const id = String(row.id);
+    return {
+      id,
+      username: typeof row.username === 'string' ? row.username : null,
+      name: typeof row.name === 'string' ? row.name : null,
+      outfit: this.getOutfit(id),
+      account: this.account(id),
+      progression: this.getProgression(id),
     };
   }
   grantPlaytest(id:string){

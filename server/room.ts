@@ -31,6 +31,7 @@ import {
   type XYZ,
 } from '../src/social/protocol';
 import {Economy} from './economy';
+import {sanitizeOutfit, type CharacterOutfit} from '../src/game/outfit';
 import {TITLE_MAP, type AchievementId, type MissionId, type TitleId} from '../src/social/progression';
 import {GameRoom, RoomManager, type RoomManagerOptions} from './roomManager';
 import {BotBrain, type BotRosterProfile} from './botAI';
@@ -131,6 +132,7 @@ export class Runner {
   private lastTrackedCp=0;
   private runStartMs=Date.now();
   skinId='classic'; showHalo=true;
+  outfit?:CharacterOutfit;
   ragdoll=0; slapActive=0;
   slapFx:{item:SlapItem;pos:XYZ;seq:number}|null=null;
   private slapFxTimer=0;
@@ -353,6 +355,12 @@ export class Runner {
         this.activeTitle=res.snapshot.activeTitle;
         this.send({type:'progression',data:res.snapshot});
       }
+      return;
+    }
+    if(m.type==='setOutfit'&&!this.isBot){
+      if(m.skin==='boy'||m.skin==='girl')this.skin=m.skin;
+      this.outfit=this.economy.saveOutfit(this.id,m.outfit);
+      this.sync();
       return;
     }
     if(m.type==='qa_fire'&&!this.isBot){
@@ -781,7 +789,7 @@ export class Runner {
     }
     this.input.jumpJustPressed=false;
   }
-  avatar():Avatar{const p=this.player;return {id:this.id,name:this.name,skin:this.skin,skinId:this.skinId,showHalo:this.showHalo,p:this.pos,v:p.velocity.toArray(),yaw:p.facingYaw,ground:p.grounded,climbing:p.isClimbing,
+  avatar():Avatar{const p=this.player;return {id:this.id,name:this.name,skin:this.skin,skinId:this.skinId,outfit:this.outfit,showHalo:this.showHalo,p:this.pos,v:p.velocity.toArray(),yaw:p.facingYaw,ground:p.grounded,climbing:p.isClimbing,
     equipped:this.equipped,anchor:this.anchor?.toArray()??null,flying:this.flying,swing:this.swing,hit:this.hit,safe:this.safe,
     shocked:this.shocked>0?Number(this.shocked.toFixed(2)):0,
     ragdoll:this.ragdoll>0?Number(this.ragdoll.toFixed(2)):0,
@@ -950,6 +958,12 @@ export function attachRoom(
         const runner=new Runner(identity.id,name,m.skin==='girl'?'girl':'boy',economy,send,false,targetRoom.world);
         if(typeof m.skinId==='string'&&m.skinId.trim())runner.skinId=m.skinId.trim().slice(0,16);
         if(typeof m.showHalo==='boolean')runner.showHalo=m.showHalo;
+        const savedOutfit=economy.getOutfit(identity.id);
+        if(m.outfit&&typeof m.outfit==='object'){
+          runner.outfit=economy.saveOutfit(identity.id,sanitizeOutfit(m.outfit,runner.skin));
+        }else if(savedOutfit){
+          runner.outfit=savedOutfit;
+        }
         targetRoom.addClient(ws,runner);
         if(targetRoom.hostId===runner.id)targetRoom.hostName=runner.name;
         socketRoom.set(ws,targetRoom);

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {CharacterMesh} from '../game/CharacterMesh';
 import {CHARACTER_SKINS} from '../game/constants';
+import {outfitSignature, type CharacterOutfit} from '../game/outfit';
 import type {BuiltTower} from '../game/TowerBuilder';
 import type {PlayerController,PlayerEvents} from '../game/PlayerController';
 import type {InputState} from '../types/game';
@@ -18,6 +19,7 @@ class Visual {
   private smoothSpeed=0;
   private smoothVy=0;
   private skinId='';
+  private outfitSig='';
   private showHalo=true;
   private lodToggle=false;
   private wasGrounded=true;
@@ -37,6 +39,10 @@ class Visual {
       this.wasGrounded=a.ground;
       this.rig=new CharacterMesh(scene,a.skin,resolvedSkin);
       this.rig.applySkin(resolvedSkin,this.showHalo);
+      if(a.outfit){
+        this.rig.applyOutfit(a.outfit);
+        this.outfitSig=outfitSignature(a.outfit);
+      }
       this.rig.root.position.fromArray(a.p);
       this.labelName=a.name;
       this.label=plaque(a.name,resolvedSkin.accent);
@@ -62,6 +68,12 @@ class Visual {
         this.skinId=resolvedSkin.id;
         this.showHalo=nextHalo;
         this.rig.applySkin(resolvedSkin,this.showHalo);
+      }
+      const nextOutfitSig=outfitSignature(a.outfit);
+      if(nextOutfitSig&&nextOutfitSig!==this.outfitSig){
+        this.outfitSig=nextOutfitSig;
+        this.rig.setCharacter(a.skin);
+        this.rig.applyOutfit(a.outfit);
       }
       if(this.labelName!==a.name||skinChanged){
         if(this.label)release(this.label);
@@ -233,6 +245,7 @@ export class World {
   private readonly playerSkin:string;
   private readonly playerSkinId:string;
   private readonly playerShowHalo:boolean;
+  private playerOutfit?:CharacterOutfit;
   private readonly request?:JoinRequest;
   private readonly fx:(s:string)=>void;
   private socket!:WebSocket;private visuals=new Map<string,Visual>();private stall=shop();private fireObby:FireSlapObbyHandle=buildFireSlapObbyVisuals();private scene:T.Scene;
@@ -254,9 +267,10 @@ export class World {
     fx:(s:string)=>void,
     request?:JoinRequest,
     skinId='classic',
-    showHalo=true
+    showHalo=true,
+    outfit?:CharacterOutfit
   ){
-    this.url=url;this.playerName=name;this.playerSkin=skin;this.playerSkinId=skinId;this.playerShowHalo=showHalo;this.request=request;this.fx=fx;
+    this.url=url;this.playerName=name;this.playerSkin=skin;this.playerSkinId=skinId;this.playerShowHalo=showHalo;this.playerOutfit=outfit;this.request=request;this.fx=fx;
     this.scene=scene;this.tower=tower;this.publish=publish;
     this.court.visible=false;
     this.fireObby.arenaGroup.visible=false;
@@ -280,6 +294,7 @@ export class World {
           skin:this.playerSkin,
           skinId:this.playerSkinId,
           showHalo:this.playerShowHalo,
+          outfit:this.playerOutfit,
           token:localStorage.getItem(key),
           mode:useReconnect?'join':(this.request?.mode??'public'),
           roomCode:useReconnect?activeCode:this.request?.roomCode,

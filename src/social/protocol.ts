@@ -1,3 +1,5 @@
+import type { CharacterOutfit } from '../game/outfit';
+
 export const slapItems = [
   'slap',
   'slap_electric',
@@ -257,6 +259,7 @@ export interface Avatar {
   name: string;
   skin: 'boy' | 'girl';
   skinId?: string;
+  outfit?: CharacterOutfit;
   showHalo?: boolean;
   p: XYZ;
   v: XYZ;
@@ -281,6 +284,8 @@ export interface Account {
   owned: Item[];
   picked: string[];
   name?: string;
+  username?: string;
+  outfit?: CharacterOutfit;
 }
 
 export interface Frame {

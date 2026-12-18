@@ -127,7 +127,7 @@ export class GameEngine {
       else if(s==='summit')this.audio.playVictory();
       else if(s==='hazard')this.audio.playHazard();
       else if(s==='fall')this.audio.playFall();
-    },request,this.settings.skinId,this.settings.showHalo);
+    },request,this.settings.skinId,this.settings.showHalo,this.settings.outfit);
     this.fog.density=.0024;this.cameraCtrl.resetBehind(this.player.facingYaw,this.player.position);this.setPhase('playing');
   }
   private readonly container: HTMLElement;
@@ -286,6 +286,9 @@ export class GameEngine {
       skin
     );
     this.character.makePortraits(this.renderer);
+    if (initialSettings.outfit) {
+      this.character.applyOutfit(initialSettings.outfit);
+    }
     this.player = new PlayerController();
     // Spawn cleanly in the spacious Lobby facing the Starter Ladder (-Z) with Hall of Fame behind (+Z)!
     this.player.setInitialSpawn(new THREE.Vector3(0, 0.55, 2.5), Math.PI);
@@ -413,6 +416,10 @@ export class GameEngine {
       CHARACTER_SKINS.find((s) => s.id === next.skinId) ?? CHARACTER_SKINS[0];
     this.character.setCharacter(next.characterId);
     this.character.applySkin(skin, next.showHalo);
+    if (next.outfit) {
+      this.character.applyOutfit(next.outfit);
+      this.world?.send({ type: 'setOutfit', skin: next.characterId, outfit: next.outfit });
+    }
     this.playerLight.color.set('#eef6ff');
   }
 

@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { CharacterOutfit } from '../game/outfit';
 
 export type GamePhase = 'menu' | 'transitioning' | 'playing' | 'paused' | 'victory';
 
@@ -63,6 +64,7 @@ export interface GameSettings {
   gameMode: GameMode;
   characterId: CharacterId;
   skinId: CharacterSkinId;
+  outfit?: CharacterOutfit;
   showHalo: boolean;
   touchMode: TouchMode;
   language: Language;

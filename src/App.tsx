@@ -12,16 +12,25 @@ import type {
   ToastNotice,
 } from './types/game';
 import {
+  loadAuthSession,
   loadLeaderboard,
   loadLifetimeStats,
+  loadOnboardingState,
   loadPlayerId,
   loadPlayerNickname,
   loadSettings,
   loadWallet,
+  saveOnboardingState,
+  saveOutfit,
   savePlayerNickname,
   saveSettings,
   updateLifetimeStats,
+  type AuthSession,
+  type OnboardingState,
+  type OnboardingTipId,
 } from './storage/persistence';
+import { getDefaultOutfit, type CharacterOutfit } from './game/outfit';
+import './styles/customize.css';
 import { t } from './i18n/translations';
 import { createPlatformAdapter, type PlatformAdapter } from './platforms';
 import { LeaderboardService } from './services/LeaderboardService';
@@ -35,6 +44,9 @@ import { StatsModal } from './components/StatsModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { VictoryModal } from './components/VictoryModal';
 import { MobileLandscapeOverlay } from './components/MobileLandscapeOverlay';
+import { CharacterCustomizeModal } from './components/CharacterCustomizeModal';
+import { AccountModal } from './components/AccountModal';
+import { OnboardingGuide } from './components/OnboardingGuide';
 import { SocialPanel } from './social/SocialPanel';
 import { RoomBrowserModal } from './social/RoomBrowserModal';
 import type { View } from './social/World';
@@ -146,6 +158,10 @@ export const App: React.FC = () => {
   const [showSettings, setShowSettings] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => loadAuthSession());
+  const [onboarding, setOnboarding] = useState<OnboardingState>(() => loadOnboardingState());
   const [victoryStats, setVictoryStats] = useState<RunStats | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
     loadLeaderboard()
@@ -172,12 +188,18 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const anyModal = showSettings || showStats || showLeaderboard || showRoomBrowser;
+    const anyModal =
+      showSettings ||
+      showStats ||
+      showLeaderboard ||
+      showRoomBrowser ||
+      showCustomize ||
+      showAccount;
     engineRef.current?.setMenuOverlayOpen(anyModal);
     if (engineRef.current?.world) {
-      engineRef.current.world.blocked = showRoomBrowser;
+      engineRef.current.world.blocked = showRoomBrowser || showCustomize || showAccount;
     }
-  }, [showSettings, showStats, showLeaderboard, showRoomBrowser]);
+  }, [showSettings, showStats, showLeaderboard, showRoomBrowser, showCustomize, showAccount]);
 
   // Keep CrazyGames modern Multiplayer Room state (updateRoom / leftRoom) synced ONLY when room/joinability actually changes!
   const activeRoom = social?.frame?.room ?? social?.room;
@@ -728,6 +750,104 @@ export const App: React.FC = () => {
     setShowRoomBrowser(true);
   }, []);
 
+  const completeOnboardingTip = useCallback((tip: OnboardingTipId) => {
+    setOnboarding((prev) => {
+      if (prev.completed[tip]) return prev;
+      const next: OnboardingState = {
+        ...prev,
+        completed: { ...prev.completed, [tip]: true },
+      };
+      saveOnboardingState(next);
+      return next;
+    });
+  }, []);
+
+  const dismissOnboarding = useCallback(() => {
+    setOnboarding((prev) => {
+      const next: OnboardingState = { ...prev, dismissed: true };
+      saveOnboardingState(next);
+      return next;
+    });
+  }, []);
+
+  const handleOpenCustomize = useCallback(() => {
+    completeOnboardingTip('customize');
+    setShowCustomize(true);
+  }, [completeOnboardingTip]);
+
+  const handleOpenSettings = useCallback(() => {
+    completeOnboardingTip('language');
+    setShowSettings(true);
+  }, [completeOnboardingTip]);
+
+  const handleOpenAccount = useCallback(() => {
+    completeOnboardingTip('account');
+    setShowAccount(true);
+  }, [completeOnboardingTip]);
+
+  const handleSaveOutfit = useCallback(
+    (nextChar: 'boy' | 'girl', nextOutfit: CharacterOutfit) => {
+      saveOutfit(nextOutfit);
+      handleUpdateSettings({ characterId: nextChar, outfit: nextOutfit });
+      completeOnboardingTip('customize');
+      setShowCustomize(false);
+      showToastNotice(
+        settingsRef.current.language === 'ar' ? 'تم حفظ المظهر!' : 'Outfit saved!',
+        'success'
+      );
+      if (authSession && apiUrlState) {
+        void fetch(`${apiUrlState.replace(/\/$/, '')}/api/account/outfit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: authSession.token, outfit: nextOutfit }),
+        }).catch(() => {});
+      }
+    },
+    [authSession, apiUrlState, handleUpdateSettings, completeOnboardingTip, showToastNotice]
+  );
+
+  // Silently hydrate saved account outfit & display name on load if signed in
+  useEffect(() => {
+    if (!authSession || !apiUrlState) return;
+    let alive = true;
+    void fetch(
+      `${apiUrlState.replace(/\/$/, '')}/api/auth/me?token=${encodeURIComponent(authSession.token)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; name?: string; outfit?: CharacterOutfit | null } | null) => {
+        if (!alive || !data?.ok) return;
+        if (data.name) {
+          const clean = savePlayerNickname(data.name);
+          setNickname(clean);
+        }
+        if (data.outfit) {
+          saveOutfit(data.outfit);
+          handleUpdateSettings({ outfit: data.outfit });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const ONBOARDING_ORDER: OnboardingTipId[] = ['customize', 'language', 'account'];
+  const activeOnboardingIndex =
+    !loadingVisible &&
+    phase === 'menu' &&
+    !onboarding.dismissed &&
+    !showSettings &&
+    !showStats &&
+    !showLeaderboard &&
+    !showRoomBrowser &&
+    !showCustomize &&
+    !showAccount
+      ? ONBOARDING_ORDER.findIndex((tip) => !onboarding.completed[tip])
+      : -1;
+  const activeOnboardingTip: OnboardingTipId | null =
+    activeOnboardingIndex >= 0 ? ONBOARDING_ORDER[activeOnboardingIndex] : null;
+
   const showTouchControls =
     settings.touchMode === 'on' ||
     (settings.touchMode === 'auto' && isTouchDevice);
@@ -761,6 +881,8 @@ export const App: React.FC = () => {
           settings={settings}
           walletCoins={walletCoins}
           isTransitioning={phase === 'transitioning'}
+          authSession={authSession}
+          highlightTarget={activeOnboardingTip}
           onStart={handlePlay}
           onOnline={
             worldUrl
@@ -771,14 +893,37 @@ export const App: React.FC = () => {
                 }
               : undefined
           }
-          onOpenSettings={() => setShowSettings(true)}
+          onOpenCustomize={handleOpenCustomize}
+          onOpenAccount={apiUrlState ? handleOpenAccount : undefined}
+          onOpenSettings={handleOpenSettings}
           onOpenStats={() => setShowStats(true)}
           onOpenLeaderboard={() => {
             setShowLeaderboard(true);
             void refreshLeaderboard(settings.gameMode);
           }}
           onToggleFullscreen={handleToggleFullscreen}
-          onUpdateSettings={handleUpdateSettings}
+          onUpdateSettings={(patch) => {
+            if (patch.language) completeOnboardingTip('language');
+            handleUpdateSettings(patch);
+          }}
+        />
+      )}
+
+      {/* First-Time Player Non-Intrusive Onboarding Guide */}
+      {activeOnboardingTip && (
+        <OnboardingGuide
+          tip={activeOnboardingTip}
+          stepIndex={activeOnboardingIndex}
+          totalSteps={ONBOARDING_ORDER.length}
+          lang={settings.language}
+          onTryNow={(tip) => {
+            completeOnboardingTip(tip);
+            if (tip === 'customize') setShowCustomize(true);
+            else if (tip === 'language') setShowSettings(true);
+            else if (tip === 'account') setShowAccount(true);
+          }}
+          onNext={() => completeOnboardingTip(activeOnboardingTip)}
+          onDismiss={dismissOnboarding}
         />
       )}
 
@@ -818,6 +963,7 @@ export const App: React.FC = () => {
               canWatchAd={Boolean(adapterRef.current?.supportsRewardedAds?.())}
               onWatchRewardedAd={handleWatchRewardedAd}
               onOpenRooms={handleOpenRooms}
+              onOpenCustomize={handleOpenCustomize}
             />
           )}
           {phase === 'playing' && showTouchControls && (
@@ -894,6 +1040,57 @@ export const App: React.FC = () => {
           initialJoinCode={pendingRoomCode}
           onClose={() => setShowRoomBrowser(false)}
           onJoin={handleJoinRoom}
+          onOpenCustomize={handleOpenCustomize}
+        />
+      )}
+
+      {/* Free 3D Character Customization Modal */}
+      {showCustomize && (
+        <CharacterCustomizeModal
+          characterId={settings.characterId}
+          outfit={settings.outfit ?? getDefaultOutfit(settings.characterId)}
+          skinId={settings.skinId}
+          lang={settings.language}
+          onClose={() => setShowCustomize(false)}
+          onSave={handleSaveOutfit}
+        />
+      )}
+
+      {/* Optional Account Sign-In / Registration Modal (Guest play always supported) */}
+      {showAccount && apiUrlState && (
+        <AccountModal
+          apiUrl={apiUrlState}
+          lang={settings.language}
+          session={authSession}
+          currentOutfit={settings.outfit ?? getDefaultOutfit(settings.characterId)}
+          onClose={() => setShowAccount(false)}
+          onAuthenticated={({ session, name, outfit }) => {
+            setAuthSession(session);
+            if (name) {
+              const clean = savePlayerNickname(name);
+              setNickname(clean);
+            }
+            if (outfit) {
+              saveOutfit(outfit);
+              handleUpdateSettings({ outfit });
+            }
+            completeOnboardingTip('account');
+            showToastNotice(
+              settingsRef.current.language === 'ar'
+                ? `مرحبًا ${session.username}! تم حفظ تقدّمك.`
+                : `Signed in as ${session.username}! Progress synced.`,
+              'success'
+            );
+          }}
+          onLoggedOut={() => {
+            setAuthSession(null);
+            showToastNotice(
+              settingsRef.current.language === 'ar'
+                ? 'تم تسجيل الخروج — أنت تلعب الآن كضيف.'
+                : 'Signed out — playing as guest.',
+              'info'
+            );
+          }}
         />
       )}
       {/* Mobile Landscape & Fullscreen Guidance Overlay */}

@@ -9,7 +9,10 @@ import {
   Maximize2,
   Play,
   Settings,
+  Shirt,
   Trophy,
+  User,
+  UserCheck,
   Check,
   Volume2,
   VolumeX,
@@ -19,6 +22,7 @@ import type {
   GameMode,
   GameSettings,
 } from '../types/game';
+import type { AuthSession, OnboardingTipId } from '../storage/persistence';
 import { t } from '../i18n/translations';
 import { runnerPortraits } from '../game/CharacterMesh';
 
@@ -26,8 +30,12 @@ interface StartScreenProps {
   settings: GameSettings;
   walletCoins: number;
   isTransitioning: boolean;
+  authSession: AuthSession | null;
+  highlightTarget?: OnboardingTipId | null;
   onStart: () => void;
   onOnline?: () => void;
+  onOpenCustomize: () => void;
+  onOpenAccount?: () => void;
   onOpenSettings: () => void;
   onOpenStats: () => void;
   onOpenLeaderboard: () => void;
@@ -105,8 +113,12 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   settings,
   walletCoins,
   isTransitioning,
+  authSession,
+  highlightTarget,
   onStart,
   onOnline,
+  onOpenCustomize,
+  onOpenAccount,
   onOpenSettings,
   onOpenStats,
   onOpenLeaderboard,
@@ -152,6 +164,18 @@ export const StartScreen: React.FC<StartScreenProps> = ({
             <span className="mono-time">{walletCoins}</span>
           </div>
 
+          {onOpenAccount && (
+            <button
+              type="button"
+              className={`crozo-account-btn ${authSession ? 'signed-in' : ''} ${highlightTarget === 'account' ? 'onboard-highlight' : ''}`}
+              onClick={onOpenAccount}
+              title={authSession ? authSession.username : lang === 'ar' ? 'تسجيل الدخول / حساب' : 'Sign In / Save Progress'}
+            >
+              {authSession ? <UserCheck size={16} /> : <User size={16} />}
+              <span>{authSession ? authSession.username : lang === 'ar' ? 'حسابي' : 'Account'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="crozo-circle-btn"
@@ -174,7 +198,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 
           <button
             type="button"
-            className="crozo-circle-btn"
+            className={`crozo-circle-btn ${highlightTarget === 'language' ? 'onboard-highlight' : ''}`}
             onClick={onOpenSettings}
             title={t(lang, 'settings')}
             aria-label={t(lang, 'settings')}
@@ -303,13 +327,22 @@ export const StartScreen: React.FC<StartScreenProps> = ({
         <div className="crozo-secondary-row">
           <button
             type="button"
+            className={`crozo-customize-btn ${highlightTarget === 'customize' ? 'onboard-highlight' : ''}`}
+            onClick={onOpenCustomize}
+            disabled={isTransitioning}
+          >
+            <Shirt size={19} />
+            <span>{lang === 'ar' ? 'تخصيص' : 'CUSTOMIZE'}</span>
+          </button>
+
+          <button
+            type="button"
             className="crozo-hex-btn red-rim"
             onClick={onOpenStats}
           >
             <BarChart3 size={20} />
             <span>{t(lang, 'statsBtn')}</span>
           </button>
-
 
           <button
             type="button"

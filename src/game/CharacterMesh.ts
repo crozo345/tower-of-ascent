@@ -3,6 +3,8 @@ import type { CharacterId, CharacterSkin } from '../types/game';
 import { CHARACTER_SKINS } from './constants';
 import { summit } from './assets/Summit';
 import { createLightningBoltGeometry } from '../social/ElectricObbyBuilder';
+import type { CharacterOutfit } from './outfit';
+import { attachModularOutfitLayer, type OutfitVisualController } from './OutfitLayer';
 
 export const runnerPortraits: Partial<Record<CharacterId, string>> = {};
 
@@ -22,6 +24,8 @@ interface CharacterRig {
   rightHip: THREE.Group;
   rightShin: THREE.Group;
   primaryFlashMat: THREE.MeshStandardMaterial;
+  baseStaticMeshes?: THREE.Object3D[];
+  outfitLayer?: OutfitVisualController;
 }
 
 /**
@@ -340,6 +344,7 @@ export class CharacterMesh {
 
   private readonly haloMesh: THREE.Mesh;
   private readonly haloMat: THREE.MeshStandardMaterial;
+  private currentOutfit: CharacterOutfit | null = null;
   private readonly shockSkeletonGroup: THREE.Group;
   private readonly shockArcsGroup: THREE.Group;
   private readonly shockArcMeshes: THREE.Mesh[] = [];
@@ -655,18 +660,29 @@ export class CharacterMesh {
     const backHairSway = maya ? joint(hairBounceGroup,0,.42,summit('MayaBack')) : undefined;
     if (backHairSway) backHairSway.position.z = -.18;
     const width = maya ? .375 : .4;
-    const leftShoulder = joint(torso,-width,maya ? .55 : .57,summit(`${id}Sleeve`));
-    const rightShoulder = joint(torso,width,maya ? .55 : .57,summit(`${id}Sleeve`));
+    const lSleeveMesh = summit(`${id}Sleeve`);
+    const rSleeveMesh = summit(`${id}Sleeve`);
+    const lThighMesh = summit(`${id}Thigh`);
+    const rThighMesh = summit(`${id}Thigh`);
+    const lBootMesh = summit(`${id}Boot`);
+    const rBootMesh = summit(`${id}Boot`);
+    const leftShoulder = joint(torso,-width,maya ? .55 : .57,lSleeveMesh);
+    const rightShoulder = joint(torso,width,maya ? .55 : .57,rSleeveMesh);
     leftShoulder.rotation.order = 'XZY';
     rightShoulder.rotation.order = 'XZY';
-    const leftHip = joint(hips,-.15,0,summit(`${id}Thigh`));
-    const rightHip = joint(hips,.15,0,summit(`${id}Thigh`));
+    const leftHip = joint(hips,-.15,0,lThighMesh);
+    const rightHip = joint(hips,.15,0,rThighMesh);
+    const baseStaticMeshes: THREE.Object3D[] = [jacket];
+    for (const m of [lSleeveMesh, rSleeveMesh, lThighMesh, rThighMesh, lBootMesh, rBootMesh]) {
+      if (m) baseStaticMeshes.push(m);
+    }
     return { group, hips, torso, head, hairBounceGroup, backHairSway, leftShoulder, rightShoulder, leftHip, rightHip,
       leftForearm: joint(leftShoulder,0,-.295,summit(`${id}Glove`)),
       rightForearm: joint(rightShoulder,0,-.295,summit(`${id}Glove`)),
-      leftShin: joint(leftHip,0,-.34,summit(`${id}Boot`)),
-      rightShin: joint(rightHip,0,-.34,summit(`${id}Boot`)),
-      primaryFlashMat: jacket.material };
+      leftShin: joint(leftHip,0,-.34,lBootMesh),
+      rightShin: joint(rightHip,0,-.34,rBootMesh),
+      primaryFlashMat: jacket.material,
+      baseStaticMeshes };
   }
 
   private makeMat(params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
@@ -1302,6 +1318,49 @@ export class CharacterMesh {
     this.girlRig.group.visible = !this.firstPersonHidden && characterId === 'girl';
     this.activeRig.head.add(this.haloMesh);
     this.haloMesh.position.set(0, characterId === 'girl' ? 0.86 : 0.72, 0);
+    if (this.currentOutfit) {
+      this.applyOutfitToRig(this.activeRig, characterId === 'girl', this.currentOutfit);
+    }
+  }
+
+  private applyOutfitToRig(rig: CharacterRig, isGirl: boolean, outfit: CharacterOutfit): void {
+    if (!rig.outfitLayer) {
+      let staticMeshes = rig.baseStaticMeshes;
+      if (!staticMeshes) {
+        staticMeshes = [];
+        for (const child of rig.torso.children) {
+          if (child !== rig.head && child !== rig.leftShoulder && child !== rig.rightShoulder) {
+            staticMeshes.push(child);
+          }
+        }
+        for (const limb of [rig.leftShoulder, rig.rightShoulder, rig.leftHip, rig.rightHip, rig.leftShin, rig.rightShin]) {
+          for (const child of limb.children) {
+            if (child !== rig.leftForearm && child !== rig.rightForearm && child !== rig.leftShin && child !== rig.rightShin) {
+              staticMeshes.push(child);
+            }
+          }
+        }
+      }
+      rig.outfitLayer = attachModularOutfitLayer({
+        isGirl,
+        hips: rig.hips,
+        torso: rig.torso,
+        leftShoulder: rig.leftShoulder,
+        rightShoulder: rig.rightShoulder,
+        leftHip: rig.leftHip,
+        rightHip: rig.rightHip,
+        leftShin: rig.leftShin,
+        rightShin: rig.rightShin,
+        baseStaticMeshes: staticMeshes,
+      });
+    }
+    rig.outfitLayer.apply(outfit);
+  }
+
+  public applyOutfit(outfit?: CharacterOutfit | null): void {
+    if (!outfit) return;
+    this.currentOutfit = outfit;
+    this.applyOutfitToRig(this.activeRig, this.activeId === 'girl', outfit);
   }
 
   /**
@@ -2065,6 +2124,8 @@ export class CharacterMesh {
   }
 
   public dispose(): void {
+    this.boyRig.outfitLayer?.dispose();
+    this.girlRig.outfitLayer?.dispose();
     this.root.removeFromParent();
     this.shadowIndicator.removeFromParent();
     this.root.traverse((obj) => {

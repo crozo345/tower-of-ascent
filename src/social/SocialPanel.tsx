@@ -9,6 +9,7 @@ import {
   Zap,
   Flame,
   Shield,
+  Shirt,
   Sparkles,
   Pencil,
   X,
@@ -115,6 +116,7 @@ export const SocialPanel = React.memo(function SocialPanel({
   onNameChange,
   onCopyInvite,
   onOpenRooms,
+  onOpenCustomize,
   canWatchAd,
   onWatchRewardedAd,
 }: {
@@ -127,6 +129,7 @@ export const SocialPanel = React.memo(function SocialPanel({
   onNameChange?: (nextName: string) => void;
   onCopyInvite?: (roomCode: string) => void;
   onOpenRooms?: () => void;
+  onOpenCustomize?: () => void;
   canWatchAd?: boolean;
   onWatchRewardedAd?: () => Promise<boolean>;
 }) {
@@ -443,6 +446,12 @@ export const SocialPanel = React.memo(function SocialPanel({
               <Backpack size={18} />
               {ar ? 'حقيبة' : 'Bag'}
             </button>
+            {onOpenCustomize && (
+              <button onClick={onOpenCustomize} title={ar ? 'تخصيص ملابس الشخصية مجانًا' : 'Customize character outfit (Free)'}>
+                <Shirt size={16} />
+                {ar ? 'تخصيص' : 'Customize'}
+              </button>
+            )}
             {state.progression && (
               <button
                 className="prog-hud-btn"

@@ -7,6 +7,7 @@ import type {
 } from '../types/game';
 import { DEFAULT_SETTINGS } from '../game/constants';
 import { classifyDeviceProfile } from '../game/PerformanceGovernor';
+import { getDefaultOutfit, sanitizeOutfit, type CharacterOutfit } from '../game/outfit';
 
 const SETTINGS_KEY = 'tower_of_ascent_settings_v3';
 const LEADERBOARD_KEY = 'tower_of_ascent_leaderboard_v2';
@@ -14,6 +15,99 @@ const STATS_KEY = 'tower_of_ascent_stats_v1';
 const WALLET_KEY = 'tower_of_ascent_wallet_v1';
 const NICKNAME_KEY = 'tower_of_ascent_nickname_v1';
 const PLAYER_ID_KEY = 'tower_of_ascent_player_id_v1';
+const OUTFIT_KEY = 'tower_of_ascent_outfit_v1';
+const ONBOARDING_KEY = 'tower_of_ascent_onboarding_v1';
+const AUTH_USER_KEY = 'tower_of_ascent_auth_user_v1';
+export const ONLINE_TOKEN_KEY = 'tower-of-ascent:token';
+
+export type OnboardingTipId = 'customize' | 'language' | 'account';
+
+export interface OnboardingState {
+  completed: Record<OnboardingTipId, boolean>;
+  dismissed: boolean;
+}
+
+export interface AuthSession {
+  username: string;
+  token: string;
+}
+
+export function loadOutfit(characterId: 'boy' | 'girl' = 'boy'): CharacterOutfit {
+  try {
+    const raw = localStorage.getItem(OUTFIT_KEY);
+    if (!raw) return getDefaultOutfit(characterId);
+    return sanitizeOutfit(JSON.parse(raw), characterId);
+  } catch {
+    return getDefaultOutfit(characterId);
+  }
+}
+
+export function saveOutfit(outfit: CharacterOutfit): void {
+  try {
+    localStorage.setItem(OUTFIT_KEY, JSON.stringify(outfit));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadOnboardingState(): OnboardingState {
+  const fallback: OnboardingState = {
+    completed: { customize: false, language: false, account: false },
+    dismissed: false,
+  };
+  try {
+    const raw = localStorage.getItem(ONBOARDING_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<OnboardingState>;
+    return {
+      completed: {
+        customize: Boolean(parsed.completed?.customize),
+        language: Boolean(parsed.completed?.language),
+        account: Boolean(parsed.completed?.account),
+      },
+      dismissed: Boolean(parsed.dismissed),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveOnboardingState(state: OnboardingState): void {
+  try {
+    localStorage.setItem(ONBOARDING_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadAuthSession(): AuthSession | null {
+  try {
+    const username = localStorage.getItem(AUTH_USER_KEY)?.trim();
+    const token = localStorage.getItem(ONLINE_TOKEN_KEY)?.trim();
+    if (username && token) return { username, token };
+  } catch {
+    // Ignore
+  }
+  return null;
+}
+
+export function saveAuthSession(session: AuthSession): void {
+  try {
+    localStorage.setItem(AUTH_USER_KEY, session.username);
+    localStorage.setItem(ONLINE_TOKEN_KEY, session.token);
+  } catch {
+    // Ignore
+  }
+}
+
+export function clearAuthSession(): void {
+  try {
+    localStorage.removeItem(AUTH_USER_KEY);
+    localStorage.removeItem(ONLINE_TOKEN_KEY);
+  } catch {
+    // Ignore
+  }
+}
 
 const DEFAULT_LIFETIME_STATS: LifetimeStats = {
   runsStarted: 0,
@@ -148,11 +242,13 @@ export function loadSettings(): GameSettings {
   const defaults = detectDefaultSettings();
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return defaults;
+    if (!raw) return { ...defaults, outfit: loadOutfit(defaults.characterId) };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
-    return { ...defaults, ...parsed };
+    const charId = parsed.characterId === 'girl' ? 'girl' : 'boy';
+    const outfit = parsed.outfit ? sanitizeOutfit(parsed.outfit, charId) : loadOutfit(charId);
+    return { ...defaults, ...parsed, outfit };
   } catch {
-    return defaults;
+    return { ...defaults, outfit: loadOutfit(defaults.characterId) };
   }
 }
 

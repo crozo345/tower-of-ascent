@@ -227,6 +227,43 @@ const server = http.createServer(async (req, res) => {
       return sendJson(req, res, result.ok ? 200 : 400, result);
     }
 
+    // Optional Player Accounts & Outfit Sync (guests remain 100% supported without login!)
+    if (req.method === 'POST' && pathname === '/api/auth/register') {
+      const body = await readJsonBody(req);
+      const result = economy.registerAccount(
+        String(body.username ?? ''),
+        String(body.password ?? ''),
+        typeof body.guestToken === 'string' ? body.guestToken : undefined,
+        body.outfit
+      );
+      return sendJson(req, res, result.ok ? 200 : 400, result);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      const body = await readJsonBody(req);
+      const result = economy.loginAccount(
+        String(body.username ?? ''),
+        String(body.password ?? '')
+      );
+      return sendJson(req, res, result.ok ? 200 : 401, result);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/auth/me') {
+      const token = parsedUrl.searchParams.get('token') ?? '';
+      const profile = economy.getAuthProfile(token);
+      if (!profile) return sendJson(req, res, 404, { ok: false, error: 'NOT_FOUND' });
+      return sendJson(req, res, 200, { ok: true, ...profile });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/account/outfit') {
+      const body = await readJsonBody(req);
+      const token = typeof body.token === 'string' ? body.token : '';
+      const identity = token ? economy.identify(token) : null;
+      if (!identity) return sendJson(req, res, 401, { ok: false, error: 'UNAUTHORIZED' });
+      const outfit = economy.saveOutfit(identity.id, body.outfit);
+      return sendJson(req, res, 200, { ok: true, outfit });
+    }
+
     if (req.method === 'GET' && tryServeStatic(pathname, res)) {
       return;
     }

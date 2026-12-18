@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Shirt,
   Unlock,
   Users,
   X,
@@ -25,6 +26,7 @@ interface RoomBrowserModalProps {
   initialJoinCode?: string | null;
   onClose: () => void;
   onJoin: (request: JoinRequest) => void;
+  onOpenCustomize?: () => void;
 }
 
 type TabMode = 'browse' | 'create' | 'code';
@@ -39,6 +41,7 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
   initialJoinCode,
   onClose,
   onJoin,
+  onOpenCustomize,
 }) => {
   const [tab, setTab] = useState<TabMode>(initialJoinCode ? 'code' : 'browse');
   const [filter, setFilter] = useState<RoomFilter>('all');
@@ -188,14 +191,34 @@ export const RoomBrowserModal: React.FC<RoomBrowserModalProps> = ({
               {totalOnline} {ar ? 'متصل الآن' : 'Online'}
             </span>
           </div>
-          <button
-            type="button"
-            className="icon-close-btn"
-            aria-label={ar ? 'إغلاق' : 'Close'}
-            onClick={onClose}
-          >
-            <X />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {onOpenCustomize && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={onOpenCustomize}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  fontSize: '0.82rem',
+                  fontWeight: 800,
+                }}
+              >
+                <Shirt size={15} />
+                {ar ? 'تخصيص الشخصية' : 'Customize'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-close-btn"
+              aria-label={ar ? 'إغلاق' : 'Close'}
+              onClick={onClose}
+            >
+              <X />
+            </button>
+          </div>
         </div>
 
         {/* Hero 1-Click Public Server Card */}
