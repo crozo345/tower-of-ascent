@@ -1,4 +1,5 @@
-.join-world{pointer-events:auto;width:100%;min-height:clamp(34px,5.2vh,44px);border-radius:clamp(11px,1.6vmin,15px);font:400 clamp(15px,2.2vmin,20px) var(--display);background:linear-gradient(#21cba8,#057c80);border:2px solid #a4ffdf;box-shadow:var(--lift);text-shadow:0 2px #104768}
+.join-world{pointer-events:auto;width:100%;min-height:clamp(46px,6.8vh,60px);display:flex;align-items:center;justify-content:center;gap:9px;border-radius:18px;padding:clamp(8px,1.2vh,12px) 16px;font:400 clamp(17px,2.4vh,24px)/1.1 var(--display);letter-spacing:.03em;color:#fff;background:linear-gradient(180deg,#2ce0b8,#0b9b99 60%,#057c80);border:3px solid #b4ffe7;box-shadow:inset 0 3px #ffffff55,0 5px #065a5e,0 8px #0c2b56,0 13px 16px #0e385c42;text-shadow:0 2px #0b4a52}
+.join-world:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .social{position:absolute;inset:0;z-index:18;pointer-events:none}
 .social-nav,.tool-use{display:flex;position:absolute;gap:clamp(4px,0.7vmin,7px);align-items:center;pointer-events:auto;flex-wrap:wrap}
 .social-nav{top:calc(max(8px,env(safe-area-inset-top)) + var(--ui-hud-h) + 8px);left:max(10px,env(safe-area-inset-left));max-width:calc(100vw - 74px)}

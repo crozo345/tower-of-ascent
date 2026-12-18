@@ -729,6 +729,11 @@ export class World {
     if(this.reconnectTimer!==null)clearTimeout(this.reconnectTimer);
     this.socket.close();
     this.visuals.forEach(v=>v.dispose());
+    this.stall.g.visible=false;
+    this.court.visible=false;
+    this.fireObby.gateGroup.visible=false;
+    this.fireObby.arenaGroup.visible=false;
+    this.scene.remove(this.stall.g,this.court,this.fireObby.gateGroup,this.fireObby.arenaGroup);
     release(this.stall.g);
     release(this.court);
     this.fireObby.dispose();

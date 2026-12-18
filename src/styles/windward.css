@@ -20,7 +20,7 @@ button{transition:scale .15s cubic-bezier(.2,0,0,1),transform .15s ease-out,filt
 button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
 @media(hover:hover){button:hover{filter:brightness(1.14)}}
 button:active{scale:.96}
-.crozo-start-layer{background:linear-gradient(90deg,#133c9052,transparent 57%);padding:clamp(12px,2.2vw,32px);overflow:auto;pointer-events:auto}
+.crozo-start-layer{background:linear-gradient(90deg,#0b255678,transparent 52%);padding:clamp(12px,2vw,28px);overflow:auto;pointer-events:auto}
 .crozo-start-layer.transitioning-out *{pointer-events:none}
 .crozo-topbar{position:relative;z-index:2}
 .crozo-studio-badge{background:none;border:0;box-shadow:none;clip-path:none;text-shadow:0 2px 3px #124b8b;font:400 18px var(--display);padding:0;gap:5px}
@@ -30,7 +30,7 @@ button:active{scale:.96}
 .crozo-circle-btn svg,.hud-icon-btn svg{width:clamp(15px,2.4vmin,20px);height:clamp(15px,2.4vmin,20px);stroke-width:2.4}
 .crozo-wallet-pill{border-color:#ffe07c;min-width:clamp(68px,10vmin,96px);justify-content:center;font-size:var(--ui-font-md);padding:0 clamp(8px,1.2vmin,12px)}
 .crozo-wallet-pill svg{width:clamp(16px,2.4vmin,22px);height:clamp(16px,2.4vmin,22px);fill:#dd8921;color:#ffdf56}
-.crozo-hero-cluster{position:absolute;top:52%;left:25%;transform:translate(-50%,-50%);width:clamp(250px, min(38vw, 54vh), 430px);max-width:none;margin:0;align-items:center;gap:clamp(8px, 2.2vh, 24px)}
+.crozo-hero-cluster{position:absolute;top:51%;left:clamp(24%,24vw,26%);transform:translate(-50%,-50%);width:clamp(280px, min(36vw, 52vh), 410px);max-width:none;margin:0;align-items:center;gap:clamp(10px, 1.9vh, 18px)}
 .crozo-logo-block{align-items:center;transform:rotate(-4deg);transform-origin:center;animation:drift 5s ease-in-out infinite}
 @keyframes drift{50%{translate:0 -5px}}
 .flight-crest{width:78%;height:auto;margin-bottom:-5%;filter:drop-shadow(0 3px #083266);animation:crest-in .45s ease-out both}
@@ -57,11 +57,11 @@ button:active{scale:.96}
 .char-card-text{display:flex;align-items:center;justify-content:space-between;flex:1;gap:3px}
 .char-card-text strong{font:400 clamp(18px,1.8vw,26px) var(--display);text-shadow:0 2px var(--ink)}
 .char-card-text svg{color:var(--ink);background:#ffe15c;border-radius:50%;padding:2px;stroke-width:4;animation:pick .28s ease-out}
-.crozo-cta-dock{width:100%;gap:clamp(16px,2.6vh,26px);animation:rise .38s .18s ease-out both}
-.crozo-start-wrap,.crozo-secondary-row{width:100%;gap:12px}
+.crozo-cta-dock{width:100%;gap:clamp(10px,1.6vh,14px);animation:rise .38s .18s ease-out both}
+.crozo-start-wrap,.crozo-secondary-row{width:100%;gap:10px}
 .chevron-wings{display:none}
-.crozo-start-btn,.crozo-start-btn:hover,.btn-primary,.btn-primary:hover{background:var(--sun);border:3px solid #fff0a4;color:#15335e;box-shadow:inset 0 4px #fff6,0 5px #d27811,0 8px #103365,0 13px 16px #17376c36;clip-path:none;border-radius:21px;text-shadow:0 2px #fff7;animation:none;overflow:hidden;position:relative;transform:none}
-.crozo-start-btn,.crozo-start-btn:hover{font:400 clamp(26px,4.8vh,44px)/1.2 var(--display);width:100%;min-width:0;padding:clamp(6px,1.3vh,14px);letter-spacing:.03em}
+.crozo-start-btn,.crozo-start-btn:hover,.btn-primary,.btn-primary:hover{background:var(--sun);border:3px solid #fff0a4;color:#15335e;box-shadow:inset 0 4px #fff6,0 5px #d27811,0 8px #103365,0 13px 16px #17376c36;clip-path:none;border-radius:18px;text-shadow:0 2px #fff7;animation:none;overflow:hidden;position:relative;transform:none}
+.crozo-start-btn,.crozo-start-btn:hover{font:400 clamp(22px,3.6vh,34px)/1.15 var(--display);width:100%;min-width:0;min-height:clamp(50px,7.2vh,64px);padding:clamp(8px,1.2vh,13px) 16px;letter-spacing:.03em}
 .crozo-start-btn::before{clip-path:none;inset:-50% auto -50% -42%;width:23%;background:#fff6;transform:skewX(-23deg);border:0;animation:glint 4s ease-in-out infinite}
 @keyframes glint{0%,68%{translate:0}95%,100%{translate:720%}}
 .crozo-hex-btn,.crozo-hex-btn.red-rim,.crozo-hex-btn.purple-rim,.crozo-hex-btn:hover{background:var(--deck);border:2px solid #a3e4ff;box-shadow:var(--lift);border-radius:16px;clip-path:none;flex:1;min-width:0;flex-direction:row;gap:9px;justify-content:center;padding:11px 4px;font:400 clamp(14px,1.25vw,17px) var(--display);letter-spacing:.02em;color:white}

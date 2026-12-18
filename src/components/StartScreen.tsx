@@ -283,7 +283,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
             onClick={onStart}
             disabled={isTransitioning}
           >
-            <Play size={26} fill="currentColor" />
+            <Play size={22} fill="currentColor" />
             <span>{onOnline ? (lang==='ar'?'سباق فردي':'SOLO RACE') : t(lang, 'startBtn')}</span>
           </button>
 
@@ -294,7 +294,12 @@ export const StartScreen: React.FC<StartScreenProps> = ({
           </div>
         </div>
 
-        {onOnline && <button type="button" className="join-world" onClick={onOnline} disabled={isTransitioning}>{lang==='ar'?'اللعب الحر • أونلاين':'ONLINE FREE PLAY'}</button>}
+        {onOnline && (
+          <button type="button" className="join-world" onClick={onOnline} disabled={isTransitioning}>
+            <Globe size={20} />
+            <span>{lang==='ar'?'اللعب الحر • أونلاين':'ONLINE FREE PLAY'}</span>
+          </button>
+        )}
         <div className="crozo-secondary-row">
           <button
             type="button"
