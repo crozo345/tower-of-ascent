@@ -273,6 +273,7 @@ export interface Avatar {
   ragdoll?: number; // Remaining seconds ragdolled by Slap Tool contact (0..2.6)
   zapTarget?: XYZ | null; // Live crackling taser lightning bolt endpoint
   slapFx?: { item: SlapItem; pos: XYZ; seq: number } | null; // Live synced slap impact burst for all observers!
+  title?: string; // Earned progression title displayed subtly in-game
 }
 
 export interface Account {

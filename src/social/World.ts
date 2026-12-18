@@ -5,11 +5,13 @@ import type {BuiltTower} from '../game/TowerBuilder';
 import type {PlayerController,PlayerEvents} from '../game/PlayerController';
 import type {InputState} from '../types/game';
 import type {Account,Avatar,Frame,Item,JoinErrorCode,JoinRequest,RoomState} from './protocol';
+import type {AchievementId,ProgressionSnapshot} from './progression';
 import {plaque,release,shop,toolModel,glassCourt} from './models';
 import {buildFireSlapObbyVisuals,type FireSlapObbyHandle} from './FireSlapObbyBuilder';
 import {FIRE_START_POS,inFireSlapZone,WS_CLOSE_CODES} from './protocol';
 
-export type View={frame?:Frame;account?:Account;room?:RoomState;error?:JoinErrorCode;notice?:string;stamp?:number};
+export type ProgressionEventMsg={xpGained:number;coinGained?:number;leveledUp:boolean;newLevel:number;unlockedAchievements:AchievementId[];source?:string;stamp:number};
+export type View={frame?:Frame;account?:Account;room?:RoomState;error?:JoinErrorCode;notice?:string;stamp?:number;progression?:ProgressionSnapshot;progEvent?:ProgressionEventMsg};
 class Visual {
   private goal=new T.Vector3();
   private handPoint=new T.Vector3();
@@ -315,6 +317,14 @@ export class World {
         try{localStorage.setItem(key,m.token)}catch{socket.close()}
         if(new URLSearchParams(window.location.search).get('qa')==='fire'){
           this.send({type:'qa_fire'});
+        }
+        this.flush();
+        return;
+      }
+      if(m.type==='progression'&&m.data){
+        this.view.progression=m.data as ProgressionSnapshot;
+        if(m.event){
+          this.view.progEvent={...(m.event as Omit<ProgressionEventMsg,'stamp'>),stamp:Date.now()};
         }
         this.flush();
         return;

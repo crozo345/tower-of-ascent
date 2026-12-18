@@ -35,6 +35,8 @@ import {
 import type { World, View } from './World';
 import { getItemThumbnails } from './itemThumbnails';
 import { ItemPreview3D } from './ItemPreview3D';
+import { ProgressionPanel } from './ProgressionPanel';
+import { ACHIEVEMENT_MAP } from './progression';
 import './social.css';
 
 const ENGLISH_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{2,15}$/;
@@ -130,8 +132,9 @@ export const SocialPanel = React.memo(function SocialPanel({
 }) {
   const { frame: f, account, error } = state;
   const room = f?.room ?? state.room;
-  const [panel, setPanel] = useState<'bag' | 'players' | 'rename' | ShopItem>();
+  const [panel, setPanel] = useState<'bag' | 'players' | 'rename' | 'progression' | ShopItem>();
   const [confirm, setConfirm] = useState(false);
+  const [celebrate, setCelebrate] = useState<{ text: string; stamp: number } | null>(null);
   const [nameInput, setNameInput] = useState('');
   const [nameHint, setNameHint] = useState<string | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -227,6 +230,37 @@ export const SocialPanel = React.memo(function SocialPanel({
     [invCategory]
   );
 
+  // Celebration banner for Level-Ups, Achievement Unlocks, and Reward Claims!
+  useEffect(() => {
+    const ev = state.progEvent;
+    if (!ev) return;
+    if (ev.leveledUp) {
+      setCelebrate({
+        text: ar ? `🎉 مستوى جديد! LV.${ev.newLevel}` : `🎉 LEVEL UP! LV.${ev.newLevel}`,
+        stamp: ev.stamp,
+      });
+    } else if (ev.unlockedAchievements.length > 0) {
+      const def = ACHIEVEMENT_MAP.get(ev.unlockedAchievements[0]);
+      if (def) {
+        setCelebrate({
+          text: ar ? `🏆 إنجاز: ${def.titleAr}` : `🏆 Unlocked: ${def.titleEn}`,
+          stamp: ev.stamp,
+        });
+      }
+    } else if (ev.source === 'mission' || ev.source === 'achievement') {
+      setCelebrate({
+        text: `+${ev.xpGained} XP · +${ev.coinGained ?? 0} ${ar ? 'عملة' : 'Coins'}!`,
+        stamp: ev.stamp,
+      });
+    }
+  }, [state.progEvent, ar]);
+
+  useEffect(() => {
+    if (!celebrate) return;
+    const t = window.setTimeout(() => setCelebrate(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [celebrate]);
+
   // Sync server-authoritative unique English name to App/localStorage whenever updated
   useEffect(() => {
     if (currentName) onNameChange?.(currentName);
@@ -272,6 +306,7 @@ export const SocialPanel = React.memo(function SocialPanel({
       }
       if (e.code === 'KeyE' && !panel) world.use();
       if (e.code === 'KeyB') setPanel(panel === 'bag' ? undefined : 'bag');
+      if (e.code === 'KeyM') setPanel(panel === 'progression' ? undefined : 'progression');
       if (e.code === 'Escape' && panel) {
         e.stopImmediatePropagation();
         setPanel(undefined);
@@ -408,6 +443,25 @@ export const SocialPanel = React.memo(function SocialPanel({
               <Backpack size={18} />
               {ar ? 'حقيبة' : 'Bag'}
             </button>
+            {state.progression && (
+              <button
+                className="prog-hud-btn"
+                onClick={() => setPanel('progression')}
+                title={ar ? 'التقدّم والمهام اليومية (M)' : 'Progression & Daily Missions (M)'}
+              >
+                <span className="prog-hud-lv">LV.{state.progression.level}</span>
+                <span className="prog-hud-bar">
+                  <span
+                    style={{
+                      width: `${Math.max(4, Math.min(100, Math.round((state.progression.xpIntoLevel / Math.max(1, state.progression.xpForNextLevel)) * 100)))}%`,
+                    }}
+                  />
+                </span>
+                {state.progression.claimableCount > 0 && (
+                  <span className="prog-hud-dot">{state.progression.claimableCount}</span>
+                )}
+              </button>
+            )}
             {import.meta.env.DEV && (
               <button onClick={() => world.send({ type: 'devCoins' })} title={ar ? 'إضافة 500 عملة للتجربة' : 'Add 500 test coins'}>
                 <Coins size={16} />+500
@@ -656,8 +710,23 @@ export const SocialPanel = React.memo(function SocialPanel({
             </div>
           )}
 
+          {/* ===============================================================
+              PREMIUM ANIMATED PROGRESSION, DAILY MISSIONS & ACHIEVEMENTS MODAL
+              =============================================================== */}
+          {panel === 'progression' && state.progression && (
+            <ProgressionPanel
+              data={state.progression}
+              playerName={currentName}
+              ar={ar}
+              onClose={close}
+              onClaimMission={(missionId) => world.send({ type: 'claimMission', missionId })}
+              onClaimAchievement={(achId) => world.send({ type: 'claimAchievement', achId })}
+              onSetTitle={(titleId) => world.send({ type: 'setTitle', titleId })}
+            />
+          )}
+
           {/* Other Modals: Rename / Players / Shop Stalls */}
-          {panel && panel !== 'bag' && (
+          {panel && panel !== 'bag' && panel !== 'progression' && (
             <div className="modal-backdrop" onClick={close}>
               <div role="dialog" aria-modal="true" className="modal-card trade" onClick={(e) => e.stopPropagation()}>
                 <div className="modal-header">
@@ -709,7 +778,7 @@ export const SocialPanel = React.memo(function SocialPanel({
                 ) : panel === 'players' ? (
                   f.players.map((p) => (
                     <div className="record-row" key={p.id}>
-                      {p.name} {p.id === f.id ? '★' : ''} · {(p.shocked ?? 0) > 0 ? '⚡ SHOCKED' : p.safe ? (ar ? 'آمن' : 'Safe') : ar ? 'داخل الدائرة' : 'In arena'}
+                      {p.name} {p.title ? `· [${p.title}]` : ''} {p.id === f.id ? '★' : ''} · {(p.shocked ?? 0) > 0 ? '⚡ SHOCKED' : p.safe ? (ar ? 'آمن' : 'Safe') : ar ? 'داخل الدائرة' : 'In arena'}
                     </div>
                   ))
                 ) : (
@@ -836,6 +905,13 @@ export const SocialPanel = React.memo(function SocialPanel({
                   </>
                 )}
               </div>
+            </div>
+          )}
+
+          {celebrate && (
+            <div key={celebrate.stamp} role="status" className="prog-celebrate">
+              <Sparkles size={18} style={{ color: '#fde047' }} />
+              <span>{celebrate.text}</span>
             </div>
           )}
 

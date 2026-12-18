@@ -31,6 +31,7 @@ import {
   type XYZ,
 } from '../src/social/protocol';
 import {Economy} from './economy';
+import {TITLE_MAP, type AchievementId, type MissionId, type TitleId} from '../src/social/progression';
 import {GameRoom, RoomManager, type RoomManagerOptions} from './roomManager';
 import {BotBrain, type BotRosterProfile} from './botAI';
 
@@ -126,6 +127,9 @@ export class Runner {
   equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=2.5; swing=0; hit=0; pull=0;
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; hasFireSlap=false; isBot=false;
   qaHoldUntil=0;
+  activeTitle:TitleId='rookie';
+  private lastTrackedCp=0;
+  private runStartMs=Date.now();
   skinId='classic'; showHalo=true;
   ragdoll=0; slapActive=0;
   slapFx:{item:SlapItem;pos:XYZ;seq:number}|null=null;
@@ -149,25 +153,51 @@ export class Runner {
     this.player.setInitialSpawn(new V(0,.55,2.5),Math.PI);
     if(!skipSync)this.sync();
     this.events={onJump:()=>this.note('jump'),onLand:(_,speed)=>{if(speed>4)this.note('land')},onBounce:()=>this.note('bounce'),onWallBump:()=>{},onLadderStep:()=>this.note('ladder'),
-      onCheckpoint:(key,floor)=>send({type:'checkpoint',key,floor}),onFallRespawn:(_,reason)=>{this.stop();this.note(reason)},
+      onCheckpoint:(key,floor)=>{
+        send({type:'checkpoint',key,floor});
+        if(!this.isBot&&floor>this.lastTrackedCp){
+          this.lastTrackedCp=floor;
+          this.emitProgress(this.economy.recordProgress(this.id,{type:'checkpoint',floor}));
+        }
+      },
+      onFallRespawn:(_,reason)=>{this.stop();this.note(reason)},
       onCollectCoin:c=>{
         // Immediately restore shared room collider so OTHER players in the room can still collect this coin!
         c.collected=false;c.active=true;
         if(!this.pickedCoins.has(c.id)&&economy.collect(id,c.id)){
           this.pickedCoins.add(c.id);
+          if(!this.isBot)this.emitProgress(this.economy.recordProgress(this.id,{type:'coin'}));
           this.sync();
           send({type:'coin',key:c.id});
         }
       },
-      onVictory:()=>{economy.finish(id);this.restart();this.note('summit')}};
+      onVictory:()=>{
+        const runSec=Math.max(5,(Date.now()-this.runStartMs)/1000);
+        const falls=this.player.falls;
+        this.runStartMs=Date.now();this.lastTrackedCp=0;
+        economy.finish(id);
+        if(!this.isBot)this.emitProgress(this.economy.recordProgress(this.id,{type:'victory',timeSec:runSec,falls}));
+        this.restart();this.note('summit');
+      }};
   }
   note(message:string){this.send({type:'note',message});}
+  emitProgress(delta?:ReturnType<Economy['recordProgress']>){
+    if(this.isBot)return;
+    const snap=delta?.snapshot??this.economy.getProgression(this.id);
+    this.activeTitle=snap.activeTitle;
+    this.send({
+      type:'progression',
+      data:snap,
+      event:delta?{xpGained:delta.xpGained,leveledUp:delta.leveledUp,newLevel:delta.newLevel,unlockedAchievements:delta.unlockedAchievements}:undefined,
+    });
+  }
   sync(){const data=this.economy.account(this.id);
     this.hasTaser=data.owned.includes('taser');
     this.hasFireSlap=data.owned.includes('slap_fire');
     this.pickedCoins.clear();
     for(const cid of data.picked)this.pickedCoins.add(cid);
-    this.send({type:'account',...data});}
+    this.send({type:'account',...data});
+    if(!this.isBot)this.emitProgress();}
   stop(){this.flying=false;this.anchor=null;}
   restart(){this.stop();this.player.resetRun();this.sync();}
   get pos(){return this.player.position.toArray() as [number,number,number]}
@@ -190,6 +220,9 @@ export class Runner {
     p.currentFloor=0;p.groundBelowY=0;
     this.send({type:'teleport',p:p.position.toArray(),yaw:p.facingYaw});
     this.note(enter?'enterFireSlap':'leaveArena');
+    if(enter&&!this.isBot){
+      this.emitProgress(this.economy.recordProgress(this.id,{type:'fire_volcano'}));
+    }
   }
   protected triggerSlapSwing(others:Runner[]){
     if(this.paused||this.shocked>0||this.ragdoll>0||this.cooldown>0)return;
@@ -216,9 +249,9 @@ export class Runner {
         const nx=Number(m.p[0]),ny=Number(m.p[1]),nz=Number(m.p[2]);
         if(Number.isFinite(nx)&&Number.isFinite(ny)&&Number.isFinite(nz)){
           p.position.set(
-            Math.max(-82,Math.min(22,nx)),
+            Math.max(-82,Math.min(90,nx)),
             Math.max(-6,Math.min(330,ny)),
-            Math.max(-72,Math.min(22,nz))
+            Math.max(-72,Math.min(42,nz))
           );
         }
       }
@@ -235,8 +268,19 @@ export class Runner {
       if(typeof m.yaw==='number'&&Number.isFinite(m.yaw)){p.facingYaw=m.yaw;this.yaw=m.yaw;}
       if(typeof m.ground==='boolean')p.grounded=m.ground;
       if(typeof m.climbing==='boolean')p.isClimbing=m.climbing;
-      if(typeof m.floor==='number'&&Number.isFinite(m.floor))p.currentFloor=Math.max(0,Math.min(11,Math.floor(m.floor)));
-      if(typeof m.cp==='number'&&Number.isFinite(m.cp))p.checkpointFloor=Math.max(0,Math.min(10,Math.floor(m.cp)));
+      if(typeof m.floor==='number'&&Number.isFinite(m.floor)){
+        const fl=Math.max(0,Math.min(11,Math.floor(m.floor)));
+        p.currentFloor=fl;
+        if(!this.isBot&&fl>=5)this.economy.recordProgress(this.id,{type:'floor',floor:Math.min(10,fl)});
+      }
+      if(typeof m.cp==='number'&&Number.isFinite(m.cp)){
+        const cp=Math.max(0,Math.min(10,Math.floor(m.cp)));
+        p.checkpointFloor=cp;
+        if(!this.isBot&&cp>this.lastTrackedCp){
+          this.lastTrackedCp=cp;
+          this.emitProgress(this.economy.recordProgress(this.id,{type:'checkpoint',floor:cp}));
+        }
+      }
       if(typeof m.falls==='number'&&Number.isFinite(m.falls))p.falls=Math.max(0,Math.floor(m.falls));
       if(typeof m.flying==='boolean'&&this.equipped==='carpet')this.flying=m.flying;
       if(m.anchor===null)this.anchor=null;
@@ -277,6 +321,40 @@ export class Runner {
     }
     if(this.paused)return;
     if(this.shocked>0||this.ragdoll>0)return;
+    if(m.type==='claimMission'&&!this.isBot){
+      const res=this.economy.claimMission(this.id,String(m.missionId??'') as MissionId);
+      if(res.ok){
+        this.activeTitle=res.snapshot.activeTitle;
+        this.send({type:'account',...res.account});
+        this.send({
+          type:'progression',
+          data:res.snapshot,
+          event:{xpGained:res.xpGained,coinGained:res.coinGained,leveledUp:res.leveledUp,newLevel:res.newLevel,unlockedAchievements:[],source:'mission'},
+        });
+      }
+      return;
+    }
+    if(m.type==='claimAchievement'&&!this.isBot){
+      const res=this.economy.claimAchievement(this.id,String(m.achId??'') as AchievementId);
+      if(res.ok){
+        this.activeTitle=res.snapshot.activeTitle;
+        this.send({type:'account',...res.account});
+        this.send({
+          type:'progression',
+          data:res.snapshot,
+          event:{xpGained:res.xpGained,coinGained:res.coinGained,leveledUp:res.leveledUp,newLevel:res.newLevel,unlockedAchievements:[],source:'achievement'},
+        });
+      }
+      return;
+    }
+    if(m.type==='setTitle'&&!this.isBot){
+      const res=this.economy.setTitle(this.id,String(m.titleId??'') as TitleId);
+      if(res.ok){
+        this.activeTitle=res.snapshot.activeTitle;
+        this.send({type:'progression',data:res.snapshot});
+      }
+      return;
+    }
     if(m.type==='qa_fire'&&!this.isBot){
       this.travelFire(true);
       this.hasFireSlap=true;
@@ -474,6 +552,9 @@ export class Runner {
       seq:++this.slapFxSeq,
     };
     this.slapFxTimer=0.55;
+    if(!this.isBot){
+      this.emitProgress(this.economy.recordProgress(this.id,{type:'slap'}));
+    }
     this.note(`slap:${spec.id}`);
     best.send({
       type:'effect',
@@ -511,6 +592,7 @@ export class Runner {
         if(dx*dx+dz*dz<=2.56){
           if(this.economy.collect(this.id,c.id)){
             this.pickedCoins.add(c.id);
+            if(!this.isBot)this.emitProgress(this.economy.recordProgress(this.id,{type:'coin'}));
             this.sync();
             this.send({type:'coin',key:c.id});
           }
@@ -569,7 +651,11 @@ export class Runner {
       }
       // 6. Victory Summit Gate -> Increment Lap, Refresh Coins & Teleport to Spawn!
       if(p.position.y>=319.0&&Math.abs(p.position.x)<=3.4&&p.position.z>=8.2&&p.position.z<=12.4){
+        const runSec=Math.max(5,(Date.now()-this.runStartMs)/1000);
+        const falls=p.falls;
+        this.runStartMs=Date.now();this.lastTrackedCp=0;
         this.economy.finish(this.id);
+        if(!this.isBot)this.emitProgress(this.economy.recordProgress(this.id,{type:'victory',timeSec:runSec,falls}));
         this.restart();
         this.send({type:'teleport',p:this.player.position.toArray(),yaw:this.player.facingYaw});
         this.note('summit');
@@ -700,7 +786,8 @@ export class Runner {
     shocked:this.shocked>0?Number(this.shocked.toFixed(2)):0,
     ragdoll:this.ragdoll>0?Number(this.ragdoll.toFixed(2)):0,
     zapTarget:this.zapTarget,
-    slapFx:this.slapFx};}
+    slapFx:this.slapFx,
+    title:this.isBot?undefined:TITLE_MAP.get(this.activeTitle)?.labelEn};}
 }
 
 export class BotRunner extends Runner {
