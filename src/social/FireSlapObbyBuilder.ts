@@ -765,13 +765,16 @@ export function buildFireSlapObbyVisuals(): FireSlapObbyHandle {
       lavaTex.offset.y = (t * 0.032) % 1;
       lavaTex.offset.x = Math.sin(t * 0.16) * 0.04;
 
-      // Animate rising swirling ember sparks around the Prize Fire Slap Glove
+      // Calm organic drifting ember wisps rising cleanly around the Prize Fire Slap Glove (no helical spiral!)
       const sAttr = swirlGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < swirlCount; i++) {
-        const cycle = (t * 0.85 + i / swirlCount) % 1;
-        const a = cycle * Math.PI * 5 + i * 0.65;
-        const rad = 0.85 + Math.sin(cycle * Math.PI) * 0.65;
-        sAttr.setXYZ(i, Math.cos(a) * rad, 0.55 + cycle * 2.8, Math.sin(a) * rad);
+        const speed = 0.28 + (i % 5) * 0.08;
+        const cycle = (t * speed + i * 0.37) % 1;
+        const baseAngle = i * 2.399; // Golden-angle spacing so wisps look completely natural
+        const rad = 0.72 + (i % 4) * 0.24;
+        const swayX = Math.sin(t * 1.15 + i * 1.7) * 0.14;
+        const swayZ = Math.cos(t * 0.95 + i * 1.3) * 0.14;
+        sAttr.setXYZ(i, Math.cos(baseAngle) * rad + swayX, 0.55 + cycle * 2.65, Math.sin(baseAngle) * rad + swayZ);
       }
       sAttr.needsUpdate = true;
 

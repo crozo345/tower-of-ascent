@@ -111,9 +111,13 @@ class Visual {
       const arcs=this.hand.getObjectByName('taserArcs');
       if(arcs){arcs.visible=this.animation>0||!!a.zapTarget||(Math.floor(t*12)%3===0);arcs.rotation.z=t*18;}
     }
-    if(this.hand&&this.equipped==='slap_electric'){
+    if(this.hand&&(this.equipped==='slap_electric'||this.equipped==='slap_rainbow')){
       const arcs=this.hand.getObjectByName('slapArcs');
-      if(arcs){arcs.rotation.y=t*8;}
+      if(arcs){
+        // Calm organic floating shimmer instead of robotic rapid spinning
+        arcs.rotation.y=Math.sin(t*1.15)*0.45;
+        arcs.position.y=Math.sin(t*2.6)*0.045;
+      }
     }
     if(a.slapFx&&a.slapFx.seq!==this.lastSlapFxSeq){
       this.lastSlapFxSeq=a.slapFx.seq;

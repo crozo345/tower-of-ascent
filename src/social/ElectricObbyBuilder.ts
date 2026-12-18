@@ -666,17 +666,14 @@ export function buildElectricObbyVisuals(): ElectricObbyHandle {
         fp.group.position.y = fp.baseY + Math.sin(t * 1.65 + fp.phase) * 0.34;
       }
 
-      // Spinning gyro rings, mid-course gate ring, crown halo & vortex
+      // Hide outdated orbiting wireframe hoops so the sculpted 3D Taser & archways shine cleanly!
       for (let i = 0; i < spinningRings.length; i++) {
-        const r = spinningRings[i];
-        if (r.ax) r.mesh.rotation.x = t * r.ax;
-        if (r.ay) r.mesh.rotation.y = t * r.ay;
-        if (r.az) r.mesh.rotation.z = t * r.az;
+        spinningRings[i].mesh.visible = false;
       }
 
-      // Floating spinning Free Electric Taser prize
-      taserDisplay.position.y = 1.74 + Math.sin(t * 2.6) * 0.16;
-      taserDisplay.rotation.y = t * 1.5;
+      // Gently hovering Free Electric Taser prize (calm showcase turn)
+      taserDisplay.position.y = 1.74 + Math.sin(t * 1.8) * 0.1;
+      taserDisplay.rotation.y = t * 0.75;
     },
     dispose() {
       disposables.forEach((d) => d.dispose());
