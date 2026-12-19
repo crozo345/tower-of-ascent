@@ -1,4 +1,4 @@
-@font-face{font-family:Summit;src:url('/LilitaOne.ttf') format('truetype');font-display:swap}
+@font-face{font-family:Summit;src:url('./LilitaOne.ttf') format('truetype');font-display:swap}
 :root{
   --font-ui:'Trebuchet MS','Cairo',sans-serif;--font-mono:'Space Grotesk','Trebuchet MS',sans-serif;
   --display:Summit,'Cairo',sans-serif;--ink:#10305d;--glass-bg:#103563f5;--glass-border:#85d5ff80;

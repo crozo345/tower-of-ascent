@@ -93,6 +93,7 @@ function resolveLeaderboardApiUrl(adapter: PlatformAdapter): string | null {
   }
   const envUrl = (
     import.meta.env.VITE_LEADERBOARD_API_URL ||
+    import.meta.env.VITE_API_URL ||
     import.meta.env.VITE_POKI_APPROVED_API_URL ||
     ''
   )
@@ -102,6 +103,10 @@ function resolveLeaderboardApiUrl(adapter: PlatformAdapter): string | null {
   // In local development, connect automatically to local leaderboard server if running
   if (import.meta.env.DEV) {
     return `${location.protocol}//${location.hostname}:8787`;
+  }
+  // When hosted on CrazyGames CDN, route API & Multiplayer WebSockets to our production server!
+  if (typeof window !== 'undefined' && /crazygames\.com$/i.test(window.location.hostname)) {
+    return 'https://towerofascent.site';
   }
   // When hosted directly on our own domain (e.g. https://towerofascent.site), use same-origin API & WebSocket!
   if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol)) {
