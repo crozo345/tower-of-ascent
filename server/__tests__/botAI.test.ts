@@ -213,32 +213,51 @@ describe('Intelligent Multi-Personality AI Bots (Task 03)', () => {
     db.db.close();
   });
 
-  it('organically joins new personas suddenly and lets expired bots leave cleanly over time', () => {
+  it('staggers bots joining ONE BY ONE after player enters, equips custom 3D outfits with no halo, and cycles organically', () => {
     const db = new Economy(':memory:');
     const room = new GameRoom('PUB1', 'Public Server #1', 'public', 12, db, { enablePublicBots: true });
     const fakeWs = {} as any;
     const human = new Runner(db.identify()!.id, 'LivePlayer', 'boy', db, () => {}, false, room.world);
 
     room.addClient(fakeWs, human);
-    expect(room.bots.length).toBeGreaterThanOrEqual(3); // Organic initial wave (3..5 bots, zero rigid quota!)
-    expect(room.bots.length).toBeLessThanOrEqual(5);
+    // Frame 0 starts clean with 0 bots (zero spawn hitch!) and queues staggered one-by-one arrivals
+    expect(room.bots.length).toBe(0);
 
     let totalJoined = 0;
     let totalLeft = 0;
+    let maxJoinedSingleStep = 0;
     let clockMs = Date.now();
-    // Advance virtual clock across 6 minutes in 15s steps
+
+    // Advance virtual clock in 5s steps during staggered entry wave (first 30s)
+    for (let s = 0; s < 6; s++) {
+      clockMs += 5_000;
+      const ev = room.processBotLifecycle(clockMs);
+      totalJoined += ev.joined.length;
+      maxJoinedSingleStep = Math.max(maxJoinedSingleStep, ev.joined.length);
+    }
+    expect(maxJoinedSingleStep).toBe(1); // Strictly ONE BY ONE!
+    expect(room.bots.length).toBeGreaterThanOrEqual(4);
+    expect(room.bots.length).toBeLessThanOrEqual(6);
+
+    // Every bot carries a real custom 3D outfit and NEVER shows a head halo
+    for (const b of room.bots) {
+      expect(b.showHalo).toBe(false);
+      expect(b.outfit).toBeDefined();
+      expect(b.outfit?.tshirtColor).toMatch(/^#[0-9a-f]{6}$/);
+    }
+
+    // Advance across 6 minutes in 15s steps to verify organic churn
     for (let stepIdx = 0; stepIdx < 24; stepIdx++) {
       clockMs += 15_000;
       const ev = room.processBotLifecycle(clockMs);
       totalJoined += ev.joined.length;
       totalLeft += ev.left.length;
       expect(room.bots.length).toBeLessThanOrEqual(6);
-      // Trolls are always capped <= 2 so lobby never becomes annoying
       const trolls = room.bots.filter((b) => b.profile.personality === 'troll').length;
       expect(trolls).toBeLessThanOrEqual(2);
     }
 
-    expect(totalJoined).toBeGreaterThanOrEqual(2);
+    expect(totalJoined).toBeGreaterThanOrEqual(5);
     expect(totalLeft).toBeGreaterThanOrEqual(1);
 
     // When all humans leave, bots clear cleanly for 0% idle CPU

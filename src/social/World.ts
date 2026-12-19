@@ -486,10 +486,17 @@ export class World {
   }
   draw(dt:number,rig:CharacterMesh){const f=this.view.frame;if(!f)return;
     const viewerPos=this.renderPosition;
+    // Stagger new remote avatar instantiation (max 1 per frame) so joining a busy Lobby NEVER drops FPS!
+    let createdRemoteThisFrame=false;
     for(const a of f.players){
       const isMe=a.id===f.id;
       let visual=this.visuals.get(a.id);
-      if(!visual){visual=new Visual(this.scene,a,isMe?rig:undefined);this.visuals.set(a.id,visual);}
+      if(!visual){
+        if(!isMe&&createdRemoteThisFrame)continue;
+        visual=new Visual(this.scene,a,isMe?rig:undefined);
+        this.visuals.set(a.id,visual);
+        if(!isMe)createdRemoteThisFrame=true;
+      }
       visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,viewerPos,isMe?this.localFlying:undefined,(item,pos)=>{
         this.fx(`slapFx:${item}:${pos[0].toFixed(1)},${pos[1].toFixed(1)},${pos[2].toFixed(1)}`);
       });

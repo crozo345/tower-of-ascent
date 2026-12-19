@@ -6,7 +6,6 @@ import type {
   GraphicsQuality,
   TouchMode,
 } from '../types/game';
-import { CHARACTER_SKINS } from '../game/constants';
 import { t } from '../i18n/translations';
 
 interface SettingsModalProps {
@@ -301,35 +300,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {t(lang, 'girlName')}
               </button>
             </div>
-          </div>
-
-          {/* Character Style (Halo Glow Color) */}
-          <div className="setting-row">
-            <label>{t(lang, 'characterStyle')}</label>
-            <div className="skin-swatches">
-              {CHARACTER_SKINS.map((skin) => (
-                <button
-                  key={skin.id}
-                  type="button"
-                  className={`skin-swatch ${settings.skinId === skin.id ? 'active' : ''}`}
-                  style={{
-                    background: `linear-gradient(135deg, ${skin.primary}, ${skin.accent})`,
-                  }}
-                  onClick={() => onUpdate({ skinId: skin.id })}
-                  title={lang === 'ar' ? skin.nameAr : skin.nameEn}
-                />
-              ))}
-            </div>
-          </div>
-
-          {/* Glow Halo */}
-          <div className="setting-row">
-            <label>{t(lang, 'glowHalo')}</label>
-            <input
-              type="checkbox"
-              checked={settings.showHalo}
-              onChange={(e) => onUpdate({ showHalo: e.target.checked })}
-            />
           </div>
         </div>
 

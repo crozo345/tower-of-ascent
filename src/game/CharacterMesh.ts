@@ -345,9 +345,10 @@ export class CharacterMesh {
   private readonly haloMesh: THREE.Mesh;
   private readonly haloMat: THREE.MeshStandardMaterial;
   private currentOutfit: CharacterOutfit | null = null;
-  private readonly shockSkeletonGroup: THREE.Group;
-  private readonly shockArcsGroup: THREE.Group;
-  private readonly shockArcMeshes: THREE.Mesh[] = [];
+  private shockSkeletonGroup: THREE.Group | null = null;
+  private shockArcsGroup: THREE.Group | null = null;
+  private shockArcMeshes: THREE.Mesh[] = [];
+  private readonly podiumMode: boolean;
   private readonly textures: THREE.Texture[] = [];
   private readonly materials: THREE.Material[] = [];
 
@@ -378,6 +379,7 @@ export class CharacterMesh {
     options?: { podiumMode?: boolean }
   ) {
     const podiumMode = Boolean(options?.podiumMode);
+    this.podiumMode = podiumMode;
     this.haloMat = new THREE.MeshStandardMaterial({
       color: initialSkin.accent,
       emissive: initialSkin.primary,
@@ -393,26 +395,12 @@ export class CharacterMesh {
     this.root.add(this.boyRig.group);
     this.root.add(this.girlRig.group);
 
+    // Head halo permanently removed across Character Studio, Lobby, Podium & Gameplay
     this.haloMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(0.36, 0.042, 10, 28),
+      new THREE.TorusGeometry(0.36, 0.042, 6, 12),
       this.haloMat
     );
-    this.haloMesh.rotation.x = Math.PI / 2;
-    this.haloMesh.position.set(0, 0.72, 0);
-
-    // Cartoon X-Ray Skeleton & Crackling Electric Arcs (skip heavy geometry for static podium statues!)
-    if (podiumMode) {
-      this.shockSkeletonGroup = new THREE.Group();
-      this.shockSkeletonGroup.visible = false;
-      this.shockArcsGroup = new THREE.Group();
-      this.shockArcsGroup.visible = false;
-    } else {
-      const shockVfx = this.buildCartoonXRaySkeleton();
-      this.shockSkeletonGroup = shockVfx.skeletonGroup;
-      this.shockArcsGroup = shockVfx.arcsGroup;
-      this.shockArcMeshes = shockVfx.arcMeshes;
-      this.root.add(this.shockSkeletonGroup, this.shockArcsGroup);
-    }
+    this.haloMesh.visible = false;
 
     this.setCharacter(initialCharacter);
     scene.add(this.root);
@@ -1318,8 +1306,7 @@ export class CharacterMesh {
     this.activeId = characterId;
     this.boyRig.group.visible = !this.firstPersonHidden && characterId === 'boy';
     this.girlRig.group.visible = !this.firstPersonHidden && characterId === 'girl';
-    this.activeRig.head.add(this.haloMesh);
-    this.haloMesh.position.set(0, characterId === 'girl' ? 0.86 : 0.72, 0);
+    this.haloMesh.visible = false;
     if (this.currentOutfit) {
       this.applyOutfitToRig(this.activeRig, characterId === 'girl', this.currentOutfit);
     }
@@ -1377,10 +1364,10 @@ export class CharacterMesh {
     this.girlRig.group.visible = !hidden && this.activeId === 'girl';
   }
 
-  public applySkin(skin: CharacterSkin, showHalo: boolean): void {
+  public applySkin(skin: CharacterSkin, _showHalo: boolean): void {
     this.haloMat.color.set(skin.accent);
     this.haloMat.emissive.set(skin.primary);
-    this.haloMesh.visible = showHalo;
+    this.haloMesh.visible = false;
   }
 
   public triggerJumpStretch(): void {
@@ -1423,28 +1410,37 @@ export class CharacterMesh {
     const smoothLerp = 1 - Math.exp(-14 * dt);
 
     // =========================================================================
-    // CARTOON X-RAY SKELETON ELECTROCUTION EFFECT (2.5s Taser Freeze!)
+    // CARTOON X-RAY SKELETON ELECTROCUTION EFFECT (2.5s Taser Freeze — Lazy-Built!)
     // =========================================================================
     if (shockedSeconds > 0) {
+      if (!this.shockSkeletonGroup && !this.podiumMode) {
+        const shockVfx = this.buildCartoonXRaySkeleton();
+        this.shockSkeletonGroup = shockVfx.skeletonGroup;
+        this.shockArcsGroup = shockVfx.arcsGroup;
+        this.shockArcMeshes = shockVfx.arcMeshes;
+        this.root.add(this.shockSkeletonGroup, this.shockArcsGroup);
+      }
       this.shockTimer += dt;
       this.wasShocked = true;
       const shakeX = Math.sin(this.shockTimer * 68) * 0.055;
       const shakeZ = Math.cos(this.shockTimer * 79) * 0.045;
       const xrayFlashOn = Math.floor(this.shockTimer * 13) % 2 === 0;
 
-      if (!this.firstPersonHidden) {
+      if (!this.firstPersonHidden && this.shockSkeletonGroup && this.shockArcsGroup) {
         this.shockSkeletonGroup.visible = xrayFlashOn;
         rig.group.visible = !xrayFlashOn;
         this.shockArcsGroup.visible = true;
       } else {
-        this.shockSkeletonGroup.visible = false;
+        if (this.shockSkeletonGroup) this.shockSkeletonGroup.visible = false;
         rig.group.visible = false;
-        this.shockArcsGroup.visible = false;
+        if (this.shockArcsGroup) this.shockArcsGroup.visible = false;
       }
 
       // Shake skeleton & character violently in place
-      this.shockSkeletonGroup.position.set(shakeX, Math.abs(Math.sin(this.shockTimer * 44)) * 0.04, shakeZ);
-      this.shockSkeletonGroup.rotation.z = Math.sin(this.shockTimer * 52) * 0.08;
+      if (this.shockSkeletonGroup) {
+        this.shockSkeletonGroup.position.set(shakeX, Math.abs(Math.sin(this.shockTimer * 44)) * 0.04, shakeZ);
+        this.shockSkeletonGroup.rotation.z = Math.sin(this.shockTimer * 52) * 0.08;
+      }
 
       // Rigid electrocuted convulsion pose on visible alternating frames
       rig.group.scale.set(1.03, 1.02, 1.03);
@@ -1466,7 +1462,7 @@ export class CharacterMesh {
       rig.primaryFlashMat.emissiveIntensity = 1.2;
 
       // Flicker & spin crackling 3D electric arcs rapidly
-      this.shockArcsGroup.rotation.y = this.shockTimer * 9.5;
+      if (this.shockArcsGroup) this.shockArcsGroup.rotation.y = this.shockTimer * 9.5;
       for (let i = 0; i < this.shockArcMeshes.length; i++) {
         const a = this.shockArcMeshes[i];
         a.visible = ((Math.floor(this.shockTimer * 24) + i) % 3) !== 0;
@@ -1484,8 +1480,8 @@ export class CharacterMesh {
     } else if (this.wasShocked) {
       this.wasShocked = false;
       this.shockTimer = 0;
-      this.shockSkeletonGroup.visible = false;
-      this.shockArcsGroup.visible = false;
+      if (this.shockSkeletonGroup) this.shockSkeletonGroup.visible = false;
+      if (this.shockArcsGroup) this.shockArcsGroup.visible = false;
       rig.group.visible = !this.firstPersonHidden;
       rig.hips.position.x = 0;
       rig.hips.position.z = 0;

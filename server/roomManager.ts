@@ -57,6 +57,7 @@ export class GameRoom {
   private desiredBotWave = 4;
   private nextWaveShiftAt = 0;
   private botSeedCounter = 1;
+  private staggeredArrivalsLeft = 0;
 
   constructor(
     public readonly code: string,
@@ -107,49 +108,49 @@ export class GameRoom {
     return bot;
   }
 
+  private spawnNextOrganicBot(nowMs: number, spawnAtLobbyGate = true): BotRunner | null {
+    const activeIds = new Set(this.bots.map((b) => b.id));
+    const humanNames = new Set([...this.clients.values()].map((c) => c.name.toLowerCase()));
+    const activeTrolls = this.bots.filter((b) => b.profile.personality === 'troll').length;
+
+    let pool = BOT_ROSTER_POOL.filter(
+      (p) => !activeIds.has(p.id) && !humanNames.has(p.name.toLowerCase())
+    );
+    // Keep trolls rare (0..1 usually, max 2) so the lobby stays relaxing & fun!
+    if (activeTrolls >= 2 || (activeTrolls >= 1 && Math.random() < 0.78)) {
+      const nonTrolls = pool.filter((p) => p.personality !== 'troll');
+      if (nonTrolls.length > 0) pool = nonTrolls;
+    }
+    if (pool.length === 0) return null;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    return this.spawnBotProfile(chosen, nowMs, spawnAtLobbyGate);
+  }
+
   private seedInitialBots(nowMs: number): void {
     const cap = this.maxAllowedBots();
-    if (cap <= 0 || this.bots.length > 0) return;
+    if (cap <= 0 || this.bots.length > 0 || this.staggeredArrivalsLeft > 0) return;
 
-    // Truly organic starting wave: randomly 3..5 players (never a rigid fixed count or fixed role quota!)
-    const initialTarget = Math.min(cap, 3 + Math.floor(Math.random() * 3));
-    this.desiredBotWave = Math.min(cap, MIN_ORGANIC_BOTS + Math.floor(Math.random() * 5));
-    this.nextWaveShiftAt = nowMs + (35 + Math.random() * 40) * 1000;
-
-    const usedIds = new Set<string>();
-    const humanNames = new Set([...this.clients.values()].map((c) => c.name.toLowerCase()));
-    let trollsPicked = 0;
-
-    for (let i = 0; i < initialTarget; i++) {
-      let candidates = BOT_ROSTER_POOL.filter(
-        (p) => !usedIds.has(p.id) && !humanNames.has(p.name.toLowerCase())
-      );
-      // Naturally keep trolls rare (0..1 usually, max 2) so gameplay stays relaxing & fun!
-      if (trollsPicked >= 1 && Math.random() < 0.78) {
-        const nonTrolls = candidates.filter((p) => p.personality !== 'troll');
-        if (nonTrolls.length > 0) candidates = nonTrolls;
-      }
-      if (trollsPicked >= 2) {
-        candidates = candidates.filter((p) => p.personality !== 'troll');
-      }
-      if (candidates.length === 0) break;
-      const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-      usedIds.add(chosen.id);
-      if (chosen.personality === 'troll') trollsPicked++;
-      this.spawnBotProfile(chosen, nowMs, false);
-    }
-    this.nextBotChurnAt = nowMs + (10 + Math.random() * 16) * 1000;
+    // Staggered ONE-BY-ONE joining:
+    // Start with 0 bots on frame 0 for instant buttery Lobby FPS, then bots enter
+    // organically one after another every 2.4–4.6s right at the Lobby spawn pad!
+    const initialWave = Math.min(cap, 4 + Math.floor(Math.random() * 3)); // 4..6 lively players
+    this.desiredBotWave = initialWave;
+    this.staggeredArrivalsLeft = initialWave;
+    this.nextWaveShiftAt = nowMs + (40 + Math.random() * 40) * 1000;
+    // First bot arrives smoothly ~1.8–3.0 seconds after the player enters!
+    this.nextBotChurnAt = nowMs + (1800 + Math.random() * 1200);
   }
 
   /**
-   * Organic multiplayer churn: bots randomly join suddenly at the Lobby spawn pad
-   * or leave cleanly after their natural session expires, with fluctuating room busyness
-   * (quiet 2-3 player moments & bustling 5-6 player waves) — zero rigid quotas!
+   * Organic multiplayer lifecycle:
+   * 1) Staggered one-by-one arrival when a player enters (zero spawn-hitch, natural multiplayer feel!)
+   * 2) Ongoing spontaneous join/leave churn as players finish sessions or drop in.
    */
   public processBotLifecycle(nowMs: number): { joined: string[]; left: string[] } {
     const joined: string[] = [];
     const left: string[] = [];
     if (!this.botsEnabled || this.clients.size === 0) {
+      this.staggeredArrivalsLeft = 0;
       if (this.bots.length > 0) {
         for (const b of this.bots) left.push(b.name);
         this.bots.length = 0;
@@ -160,9 +161,9 @@ export class GameRoom {
 
     const cap = this.maxAllowedBots();
 
-    // Shift organic server busyness wave every 35-75s (e.g. quiet 2-3 -> lively 5-6 -> 4)
+    // Shift organic server busyness wave every 40-80s (quiet 2-3 -> lively 5-6 -> 4)
     if (nowMs >= this.nextWaveShiftAt) {
-      this.nextWaveShiftAt = nowMs + (35 + Math.random() * 40) * 1000;
+      this.nextWaveShiftAt = nowMs + (40 + Math.random() * 40) * 1000;
       this.desiredBotWave = Math.min(cap, MIN_ORGANIC_BOTS + Math.floor(Math.random() * 5));
     }
 
@@ -180,8 +181,24 @@ export class GameRoom {
     if (nowMs < this.nextBotChurnAt) {
       return { joined, left };
     }
-    // Schedule next sudden join/leave event randomly between 10s and 26s
-    this.nextBotChurnAt = nowMs + (10 + Math.random() * 16) * 1000;
+
+    // 1b. Staggered ONE-BY-ONE arrival phase right after player joins!
+    if (this.staggeredArrivalsLeft > 0) {
+      this.staggeredArrivalsLeft--;
+      if (this.bots.length < cap) {
+        const spawned = this.spawnNextOrganicBot(nowMs, true);
+        if (spawned) joined.push(spawned.name);
+      }
+      // Next bot joins 2.4–4.8s later; once wave completes, switch to slower organic churn (14–28s)
+      this.nextBotChurnAt =
+        this.staggeredArrivalsLeft > 0
+          ? nowMs + (2400 + Math.random() * 2400)
+          : nowMs + (14 + Math.random() * 14) * 1000;
+      return { joined, left };
+    }
+
+    // Schedule next sudden join/leave event randomly between 12s and 26s
+    this.nextBotChurnAt = nowMs + (12 + Math.random() * 14) * 1000;
 
     // 2. Organic Sudden Leave (expired session OR spontaneous log-off when above wave target)
     const expiredIdx = this.bots.findIndex(
@@ -208,27 +225,12 @@ export class GameRoom {
       }
     }
 
-    // 3. Organic Sudden Join (fresh natural persona joins suddenly at Lobby spawn!)
+    // 3. Organic Sudden Join (fresh customized persona joins one at a time at Lobby spawn!)
     const targetNow = Math.min(cap, this.desiredBotWave);
     const joinChance = this.bots.length < targetNow ? 0.82 : 0.35;
     if (this.bots.length < cap && Math.random() < joinChance) {
-      const activeIds = new Set(this.bots.map((b) => b.id));
-      const humanNames = new Set([...this.clients.values()].map((c) => c.name.toLowerCase()));
-      const activeTrolls = this.bots.filter((b) => b.profile.personality === 'troll').length;
-
-      let pool = BOT_ROSTER_POOL.filter(
-        (p) => !activeIds.has(p.id) && !humanNames.has(p.name.toLowerCase())
-      );
-      // Naturally keep trolls rare (0..1 usually, max 2) — never forced!
-      if (activeTrolls >= 2 || (activeTrolls >= 1 && Math.random() < 0.72)) {
-        const nonTrolls = pool.filter((p) => p.personality !== 'troll');
-        if (nonTrolls.length > 0) pool = nonTrolls;
-      }
-      if (pool.length > 0) {
-        const chosen = pool[Math.floor(Math.random() * pool.length)];
-        const spawned = this.spawnBotProfile(chosen, nowMs, true);
-        joined.push(spawned.name);
-      }
+      const spawned = this.spawnNextOrganicBot(nowMs, true);
+      if (spawned) joined.push(spawned.name);
     }
 
     return { joined, left };
@@ -290,6 +292,7 @@ export class GameRoom {
     }
     if (this.clients.size === 0) {
       this.emptySince = Date.now();
+      this.staggeredArrivalsLeft = 0;
       this.bots.length = 0;
       this.botSessionExpiresAt.clear();
     }

@@ -739,29 +739,33 @@ export function buildFireSlapObbyVisuals(): FireSlapObbyHandle {
   arenaGroup.add(emberPoints);
 
   const update = (t: number): void => {
-    gateGlove.rotation.y = t * 1.75;
-    gateGlove.position.y = 7.2 + Math.sin(t * 2.9) * 0.14;
-
-    prizeGlove.rotation.y = t * 1.5;
-    prizeGlove.position.y = 1.88 + Math.sin(t * 2.6) * 0.16;
-
-    for (const r of spinningRings) {
-      r.mesh.rotation.x = t * r.ax;
-      r.mesh.rotation.y = t * r.ay;
-      r.mesh.rotation.z = t * r.az;
+    // Only animate the Lobby Fire Portal when inside the Lobby (zero off-screen CPU cost!)
+    if (gateGroup.visible) {
+      gateGlove.rotation.y = t * 1.75;
+      gateGlove.position.y = 7.2 + Math.sin(t * 2.9) * 0.14;
     }
 
-    for (const f of animatedFlames) {
-      const flicker = 0.88 + Math.sin(t * 9.5 + f.phase) * 0.14 + Math.cos(t * 14.3 + f.phase) * 0.08;
-      f.mesh.scale.set(
-        flicker * f.baseScale,
-        (0.9 + (flicker - 0.88) * 1.5) * f.baseScale,
-        flicker * f.baseScale
-      );
-      f.mesh.position.y = f.baseY + (flicker - 0.92) * 0.16;
-    }
-
+    // Only animate Volcano Arena prize, rings, flames & embers when actually inside the Fire Volcano!
     if (arenaGroup.visible) {
+      prizeGlove.rotation.y = t * 1.5;
+      prizeGlove.position.y = 1.88 + Math.sin(t * 2.6) * 0.16;
+
+      for (const r of spinningRings) {
+        r.mesh.rotation.x = t * r.ax;
+        r.mesh.rotation.y = t * r.ay;
+        r.mesh.rotation.z = t * r.az;
+      }
+
+      for (const f of animatedFlames) {
+        const flicker = 0.88 + Math.sin(t * 9.5 + f.phase) * 0.14 + Math.cos(t * 14.3 + f.phase) * 0.08;
+        f.mesh.scale.set(
+          flicker * f.baseScale,
+          (0.9 + (flicker - 0.88) * 1.5) * f.baseScale,
+          flicker * f.baseScale
+        );
+        f.mesh.position.y = f.baseY + (flicker - 0.92) * 0.16;
+      }
+
       lavaTex.offset.y = (t * 0.032) % 1;
       lavaTex.offset.x = Math.sin(t * 0.16) * 0.04;
 

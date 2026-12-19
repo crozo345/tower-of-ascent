@@ -812,7 +812,8 @@ export class BotRunner extends Runner {
     this.isBot=true;
     this.profile=profile;
     this.skinId=profile.skinId;
-    this.showHalo=profile.showHalo;
+    this.showHalo=false;
+    this.outfit={...profile.outfit};
     this.brain=new BotBrain(profile,this.map.shapes,seedOffset,opts);
     this.player.position.set(...profile.startPos);
     this.player.velocity.set(0,0,0);

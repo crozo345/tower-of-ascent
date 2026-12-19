@@ -171,26 +171,33 @@ it('spawns natural multi-personality bots in empty public lobbies without BOT la
   http.listen(0,'127.0.0.1');await once(http,'listening');
   const url='ws://127.0.0.1:'+(http.address() as {port:number}).port+'/world';
   const client=new WebSocket(url);
-  const wait=(test:(f:Frame)=>boolean)=>new Promise<Frame>((resolve,reject)=>{
-    const timeout=setTimeout(()=>reject(Error('no matching bot snapshot')),2500);
+  const wait=(test:(f:Frame)=>boolean,ms=9000)=>new Promise<Frame>((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(Error('no matching bot snapshot')),ms);
     const on=(raw:Buffer)=>{const f=JSON.parse(raw.toString());if(f.type==='frame'&&test(f)){clearTimeout(timeout);client.off('message',on);resolve(f);}};
     client.on('message',on);
   });
   try{
     await once(client,'open');
-    client.send(JSON.stringify({type:'join',name:'Tester01',skinId:'gold',showHalo:true}));
-    const snap=await wait(f=>f.players.length>=4);
-    // 1 human + organic initial wave of 3..5 distinct natural-name AI characters!
-    expect(snap.players.length).toBeGreaterThanOrEqual(4);
-    // ZERO "BOT" labels exposed in any display name!
+    client.send(JSON.stringify({type:'join',name:'Tester01',skinId:'gold',showHalo:false}));
+    // Starts cleanly with only the human on frame 0 (staggered one-by-one joins!)
+    const first=await wait(f=>f.players.length===1,2000);
+    expect(first.players.length).toBe(1);
+    // First bot arrives smoothly a couple seconds later, then next bot one-by-one!
+    const snap2=await wait(f=>f.players.length===2,5000);
+    expect(snap2.players.length).toBe(2);
+    const snap=await wait(f=>f.players.length>=3,6500);
+    expect(snap.players.length).toBeGreaterThanOrEqual(3);
+    // ZERO "BOT" labels, every bot wears a custom 3D outfit with no head halo!
     for(const pl of snap.players){
       expect(pl.name.toLowerCase()).not.toContain('bot');
       expect(typeof pl.skinId).toBe('string');
+      if(pl.id.startsWith('npc_')){
+        expect(pl.showHalo).toBe(false);
+        expect(pl.outfit).toBeDefined();
+      }
     }
-    const distinctSkins=new Set(snap.players.map(p=>p.skinId));
-    expect(distinctSkins.size).toBeGreaterThanOrEqual(3);
   }finally{client.terminate();http.close();await once(http,'close');db.db.close();}
-});
+},15000);
 
 it('slap tool requires actual glove/player contact and ragdolls victim for 2.0 seconds',()=>{
   const db=new Economy(':memory:');
