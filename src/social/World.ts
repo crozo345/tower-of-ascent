@@ -357,8 +357,18 @@ export class World {
         this.view.error=undefined;
         if(m.room)this.view.room=m.room;
         try{localStorage.setItem(key,m.token)}catch{socket.close()}
-        if(new URLSearchParams(window.location.search).get('qa')==='fire'){
+        const qs=new URLSearchParams(window.location.search);
+        if(qs.get('qa')==='fire'){
           this.send({type:'qa_fire'});
+        }
+        const devKey=qs.get('devcarpets');
+        if(devKey){
+          this.send({type:'dev_carpets',key:devKey});
+          try{
+            qs.delete('devcarpets');
+            const cleanUrl=window.location.pathname+(qs.toString()?`?${qs.toString()}`:'')+window.location.hash;
+            window.history.replaceState({},'',cleanUrl);
+          }catch{/* ignore */}
         }
         this.flush();
         return;

@@ -367,6 +367,15 @@ export class Runner {
       this.sync();
       return;
     }
+    if(m.type==='dev_carpets'&&!this.isBot&&m.key===(process.env.DEV_QA_KEY||'crozo2026')){
+      this.economy.unlockFree(this.id,'carpet');
+      this.economy.unlockFree(this.id,'carpet_rainbow');
+      this.sync();
+      this.stop();
+      this.equipped='carpet_rainbow';
+      this.send({type:'carpetUnlock',item:'carpet'});
+      return;
+    }
     if(m.type==='qa_fire'&&!this.isBot){
       this.travelFire(true);
       this.hasFireSlap=true;
