@@ -37,11 +37,11 @@ it('server tools: fixed anchor, release, timed flight, protected spawn, arena hi
   expect(a.flying).toBe(true);
   use();expect(a.flying).toBe(false);
   a.cooldown=0;a.restart();a.message({type:'equip',item:'slap'},[]);
-  // Spawn shield protects fresh players in Lobby until shield expires!
-  a.shield=2.0;b.shield=2.0;use();expect(a.swing).toBe(1);expect(b.hit).toBe(0);
+  // Slap is strictly blocked outside the dedicated Slap Zone (e.g. in Lobby)
+  a.shield=0;b.shield=0;use();expect(a.swing).toBe(0);expect(b.hit).toBe(0);
   a.cooldown=0;a.message({type:'enter'},[]);expect(a.pos[0]).toBe(0);
   for(const r of [a,b]){r.player.position.set(-12,0,0);r.message({type:'enter'},[]);expect(r.pos[0]).toBe(-50);}
-  use();expect(b.hit).toBe(0);
+  use();expect(a.swing).toBe(1);expect(b.hit).toBe(0);
   for(let i=0;i<245;i++){if(i%5===0){a.message({type:'input'},[]);b.message({type:'input'},[])}a.tick(i/120);b.tick(i/120)}
   b.player.position.x-=1;use();expect(b.hit).toBe(1);expect(b.player.velocity.x).toBeLessThan(0);
   expect(a.cooldown).toBe(4);use();expect(b.hit).toBe(1);a.cooldown=0;use();expect(b.hit).toBe(1);

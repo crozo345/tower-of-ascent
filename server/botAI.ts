@@ -1151,10 +1151,10 @@ export class BotBrain {
       }
     }
 
-    // Equip distinct Slap Tool ONLY for troll bots (inside Slap Room OR playfully in Lobby/Tower!)
+    // Equip distinct Slap Tool ONLY for troll bots inside the dedicated Glass Slap Room!
     if (this.profile.personality === 'troll') {
       const slapItem = this.getBotSlapTool();
-      if (inSlapRoom || this.state === 'slapping') {
+      if (inSlapRoom) {
         if (runner.equipped !== slapItem) runner.equipped = slapItem;
       } else if (isSlapItem(runner.equipped)) {
         runner.equipped = null;
@@ -1438,46 +1438,7 @@ export class BotBrain {
       return;
     }
 
-    // 1. Tower-Wide Playful Troll Slap (ONLY troll bots, ONLY when grounded & safe — NEVER breaks parkour!)
-    if (
-      this.profile.personality === 'troll' &&
-      p.grounded &&
-      simTime >= this.slapRestUntil &&
-      runner.cooldown <= 0 &&
-      (inLobby || p.currentFloor <= 3)
-    ) {
-      let victim: Runner | null = null;
-      let bestDist = 5.0;
-      for (const o of others) {
-        if (o === runner || o.paused || o.safe || o.ragdoll > 0) continue;
-        if (Math.abs(o.player.position.y - p.position.y) > 1.5) continue;
-        const d = o.player.position.distanceTo(p.position);
-        if (d < bestDist) {
-          bestDist = d;
-          victim = o;
-        }
-      }
-      if (victim && (bestDist < 1.55 || this.rand() < 0.25)) {
-        this.state = 'slapping';
-        runner.equipped = this.getBotSlapTool();
-        const tp = victim.player.position;
-        this.steerToPoint(runner, tp.x, tp.z, bestDist > 2.6, false);
-        if (bestDist <= 1.5 && runner.cooldown <= 0) {
-          this.desiredYaw = Math.atan2(tp.x - p.position.x, tp.z - p.position.z);
-          runner.player.facingYaw = this.desiredYaw;
-          runner.yaw = this.desiredYaw;
-          useSlap(others);
-          this.slapRestUntil = simTime + 8.0 + this.rand() * 6.0; // Balanced, never annoying!
-          this.state = 'exploring';
-          this.stateTimer = 0;
-          this.stateDuration = 3.5 + this.rand() * 3.0;
-          this.targetPoi = this.pickRandom(LOBBY_POIS);
-        }
-        return;
-      }
-    }
-
-    // 2. Troll bot in Lobby occasionally enters Glass Slap Room Portal
+    // 1. Troll bots only slap inside the dedicated Glass Slap Room — head to Slap Gate when in Lobby!
     if (
       inLobby &&
       this.profile.personality === 'troll' &&

@@ -6,6 +6,7 @@ import { BOT_ROSTER_POOL, getSharedNavGraph } from '../botAI';
 import {
   SLAP_SPECS,
   slapItems,
+  courtX,
   FIRE_LOBBY_GATE_POS,
   FIRE_START_POS,
   FIRE_PRIZE_POS,
@@ -18,10 +19,22 @@ import { JUMP_VELOCITY } from '../../src/game/constants';
 const STEP = 1 / 120;
 
 describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-Floor Bot Completion', () => {
-  it('supports Tower-wide Slap combat with all 5 distinct Slap Tool abilities & synced slapFx', () => {
+  it('restricts Slap combat strictly to the dedicated Slap Zone and supports all 5 distinct Slap Tool abilities there', () => {
     const db = new Economy(':memory:');
     const world = createObstacleWorld();
-    const attacker = new Runner(db.identify()!.id, 'TowerSlapper', 'boy', db, () => {}, false, world);
+    const notices: string[] = [];
+    const attacker = new Runner(
+      db.identify()!.id,
+      'TowerSlapper',
+      'boy',
+      db,
+      (m) => {
+        const msg = m as { type?: string; message?: string };
+        if (msg.type === 'note' && msg.message) notices.push(msg.message);
+      },
+      false,
+      world
+    );
     const victim = new Runner(db.identify()!.id, 'TowerClimber', 'girl', db, () => {}, false, world);
 
     // Grant coins & buy all 5 Slap Tools cleanly at Slap Pedestal
@@ -32,7 +45,19 @@ describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-F
       expect(db.account(attacker.id).owned).toContain(tool);
     }
 
-    // Move BOTH players onto Floor 1 (OUTSIDE the Glass Slap Room!) to verify Tower-wide Slap!
+    // 1. OUTSIDE the Slap Zone (e.g. Floor 1 / Lobby): slapping MUST be blocked with 'arena' notice!
+    attacker.shield = 0;
+    victim.shield = 0;
+    attacker.player.position.set(0, 2.3, -13.6);
+    attacker.player.facingYaw = Math.PI;
+    victim.player.position.set(0, 2.3, -14.8);
+    attacker.equipped = 'slap';
+    attacker.message({ type: 'use', item: 'slap' }, [attacker, victim]);
+    expect(victim.hit).toBe(0);
+    expect(victim.ragdoll).toBe(0);
+    expect(notices).toContain('arena');
+
+    // 2. INSIDE the dedicated Glass Slap Room (courtX): all 5 Slap Tools work with distinct physics & slapFx!
     const testPositions: Record<string, { kb: number; lift: number; ragdoll: number; shock: number }> = {};
     for (const tool of slapItems) {
       attacker.shield = 0;
@@ -41,9 +66,9 @@ describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-F
       victim.shocked = 0;
       attacker.cooldown = 0;
       attacker.lastUse = 0;
-      attacker.player.position.set(0, 2.3, -13.6);
+      attacker.player.position.set(courtX, 0, 0);
       attacker.player.facingYaw = Math.PI; // facing -Z
-      victim.player.position.set(0, 2.3, -14.8); // 1.2m directly ahead on Floor 1!
+      victim.player.position.set(courtX, 0, -1.2); // 1.2m directly ahead inside Slap Room!
       attacker.equipped = tool;
       const prevHits = victim.hit;
 
@@ -151,11 +176,9 @@ describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-F
     slapper.shield = 0;
     kai.shield = 0;
 
-    // Place Kai partway up Floor 1, slap him with Fire Slap -> verify ragdoll + automatic parkour recovery!
-    const node = getSharedNavGraph().nodes[4];
-    kai.player.position.set(node.x, node.y + 0.05, node.z);
-    kai.brain.navIndex = 5;
-    slapper.player.position.set(node.x - 1.0, node.y + 0.05, node.z);
+    // Place Kai & slapper inside the dedicated Glass Slap Room -> verify Fire Slap ragdoll + clean recovery!
+    kai.player.position.set(courtX, 0, 0);
+    slapper.player.position.set(courtX - 1.0, 0, 0);
     slapper.player.facingYaw = Math.PI / 2;
     slapper.lastUse = 0;
     slapper.message({ type: 'use', item: 'slap_fire' }, [slapper, kai]);
@@ -163,7 +186,7 @@ describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-F
     expect(kai.ragdoll).toBeGreaterThan(1.8);
     expect(kai.hit).toBe(1);
 
-    for (let i = 0; i < 120 * 10; i++) {
+    for (let i = 0; i < 120 * 5; i++) {
       const t = i * STEP;
       world.advance(t);
       kai.stepAI(t, [kai, slapper]);
@@ -171,7 +194,6 @@ describe('TASK 04 — Tower-Wide Slap Arsenal, Special Parkour Zones & Full 10-F
 
     expect(kai.ragdoll).toBe(0);
     expect(kai.brain.state).not.toBe('recovering');
-    expect(kai.player.position.y).toBeGreaterThan(2.0);
     db.db.close();
   });
 

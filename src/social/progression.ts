@@ -189,8 +189,8 @@ export const DAILY_MISSION_POOL: readonly MissionDef[] = [
     rarity: 'rare',
     titleEn: 'Slap Showdown',
     titleAr: 'مواجهة الصفعات',
-    descEn: 'Land 3 slaps on rivals anywhere in the world.',
-    descAr: 'أصب الخصوم بـ ٣ صفعات في أي مكان بالبرج.',
+    descEn: 'Land 3 slaps on rivals inside the Slap Zone.',
+    descAr: 'أصب الخصوم بـ ٣ صفعات داخل ساحة الكف.',
   },
   {
     id: 'daily_floor_5',

@@ -229,6 +229,10 @@ export class Runner {
   protected triggerSlapSwing(others:Runner[]){
     if(this.paused||this.shocked>0||this.ragdoll>0||this.cooldown>0)return;
     if(!isSlapItem(this.equipped))return;
+    if(!arena(this.pos)){
+      this.note('arena');
+      return;
+    }
     this.lastUse=performance.now();
     this.swing++;
     this.cooldown=0.65;
@@ -494,7 +498,11 @@ export class Runner {
         this.note('taserAim');
       }
     }else if(isSlapItem(item)){
-      // Tower-wide Slap Glove Swing with live 0.42s physical touch/contact hitbox!
+      // Slap combat is restricted strictly to the dedicated Glass Slap Zone!
+      if(!arena(this.pos)){
+        this.note('arena');
+        return;
+      }
       this.swing++;
       this.cooldown=0.65;
       this.note('slapSwing');
@@ -504,11 +512,11 @@ export class Runner {
     }
   }
   /**
-   * True Slap-Glove Contact Detection (Tower-Wide: Lobby, Parkour Floors 1..10, Victory Hall & Slap Zone!):
+   * True Slap-Glove Contact Detection (Strictly inside the dedicated Glass Slap Zone):
    * Applies distinct knockback, lift, ragdoll, shock & synced VFX/SFX per Slap Tool variant.
    */
   private checkSlapContact(others:Runner[]){
-    if(this.slapActive<=0||this.safe||!isSlapItem(this.equipped))return;
+    if(this.slapActive<=0||this.safe||!isSlapItem(this.equipped)||!arena(this.pos))return;
     const spec=SLAP_SPECS[this.equipped];
     const p=this.player.position;
     const fwdX=Math.sin(this.player.facingYaw);
@@ -519,7 +527,7 @@ export class Runner {
     let best:Runner|undefined;
     let bestDist=Infinity;
     for(const o of others){
-      if(o===this||o.safe||o.ragdoll>0)continue;
+      if(o===this||o.safe||o.ragdoll>0||!arena(o.pos))continue;
       const op=o.player.position;
       if(Math.abs(op.y-p.y)>1.95)continue;
       const dxBody=op.x-p.x;
