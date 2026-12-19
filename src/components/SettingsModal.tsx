@@ -27,9 +27,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const qualities: { value: GraphicsQuality; label: string }[] = [
     { value: 'ultra-low', label: lang === 'ar' ? 'أقل جدًا' : 'Ultra-Low' },
-    { value: 'low', label: t(lang, 'qualityLow') },
-    { value: 'medium', label: t(lang, 'qualityMedium') },
-    { value: 'high', label: t(lang, 'qualityHigh') },
+    { value: 'low', label: lang === 'ar' ? 'أداء' : 'Performance' },
+    { value: 'medium', label: lang === 'ar' ? 'متوازن' : 'Balanced' },
+    { value: 'high', label: lang === 'ar' ? 'جودة عالية' : 'Quality' },
   ];
 
   const touchOptions: { value: TouchMode; label: string }[] = [

@@ -912,9 +912,128 @@ button:active {
   height: 18px;
   border-radius: 50%;
   background: #ffffff;
-  border: 3px solid var(--crozo-red-bright);
-  box-shadow: 0 0 12px rgba(255, 46, 76, 0.95);
-  transition: bottom 0.08s linear;
+  border: 3px solid #facc15;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.95);
+  transition: bottom 0.14s linear;
+  z-index: 20;
+}
+
+.tower-self-marker {
+  pointer-events: auto;
+}
+
+.tower-self-pill {
+  position: absolute;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 3px 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(15, 36, 74, 0.96), rgba(24, 58, 114, 0.96));
+  border: 2px solid #facc15;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 0 10px rgba(250, 204, 21, 0.45);
+  white-space: nowrap;
+}
+
+.tower-self-pill::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid #facc15;
+}
+
+.tower-self-tag {
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fde047;
+  line-height: 1;
+}
+
+.tower-self-face {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #0f172a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+}
+
+.tower-self-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tower-other-avatar {
+  position: absolute;
+  transform: translateY(50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  overflow: visible;
+  background: #0f2549;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.54rem;
+  font-weight: 800;
+  color: #f8fafc;
+  transition: bottom 0.22s linear, right 0.2s ease;
+  pointer-events: auto;
+}
+
+.tower-other-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.tower-other-avatar.zone-slap {
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.75);
+}
+
+.tower-other-avatar.zone-fire {
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.8);
+}
+
+.tower-avatar-badge {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  font-style: normal;
+  font-size: 0.56rem;
+  color: #fde047;
+  text-shadow: 0 1px 3px #000;
+}
+
+@media (max-width: 768px) {
+  .tower-self-face {
+    width: 20px;
+    height: 20px;
+  }
+  .tower-self-tag {
+    font-size: 0.55rem;
+  }
+  .tower-other-avatar {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 .tower-progress-pct {

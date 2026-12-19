@@ -8,6 +8,8 @@ export const slapItems = [
   'slap_rainbow',
 ] as const;
 export type SlapItem = typeof slapItems[number];
+export const carpetItems = ['carpet', 'carpet_rainbow'] as const;
+export type CarpetItem = typeof carpetItems[number];
 export const shopItems = ['hook', 'slap', 'carpet'] as const;
 export const buyableItems = [
   'hook',
@@ -16,7 +18,7 @@ export const buyableItems = [
   'slap_fire',
   'slap_heavy',
   'slap_rainbow',
-  'carpet',
+  'carpet_rainbow',
 ] as const;
 export const items = [
   'hook',
@@ -26,6 +28,7 @@ export const items = [
   'slap_heavy',
   'slap_rainbow',
   'carpet',
+  'carpet_rainbow',
   'taser',
 ] as const;
 export type ShopItem = typeof shopItems[number];
@@ -35,6 +38,40 @@ export type Item = typeof items[number];
 export function isSlapItem(item: Item | null | undefined): item is SlapItem {
   return Boolean(item && (slapItems as readonly string[]).includes(item));
 }
+
+export function isCarpetItem(item: Item | null | undefined): item is CarpetItem {
+  return Boolean(item && (carpetItems as readonly string[]).includes(item));
+}
+
+export interface CarpetSpec {
+  id: CarpetItem;
+  speedMultiplier: number;
+  verticalSpeed: number;
+  hasRainbowTrail: boolean;
+  unlockMethod: 'tower_completion' | 'shop';
+  price?: number;
+  accentHex: string;
+}
+
+export const CARPET_SPECS: Record<CarpetItem, CarpetSpec> = {
+  carpet: {
+    id: 'carpet',
+    speedMultiplier: 1.0,
+    verticalSpeed: 9.0,
+    hasRainbowTrail: false,
+    unlockMethod: 'tower_completion',
+    accentHex: '#facc15',
+  },
+  carpet_rainbow: {
+    id: 'carpet_rainbow',
+    speedMultiplier: 1.24,
+    verticalSpeed: 11.2,
+    hasRainbowTrail: true,
+    unlockMethod: 'shop',
+    price: 250,
+    accentHex: '#c084fc',
+  },
+};
 
 export interface SlapToolSpec {
   id: SlapItem;
@@ -125,7 +162,7 @@ export const prices: Record<BuyableItem, number> = {
   slap_fire: 125,
   slap_heavy: 140,
   slap_rainbow: 160,
-  carpet: 200,
+  carpet_rainbow: 250,
 };
 export const stallZ: Record<ShopItem, number> = { hook: -3, slap: 0, carpet: 3 };
 export type XYZ = [number, number, number];

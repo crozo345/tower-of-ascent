@@ -132,6 +132,7 @@ export interface QualityAdjustment {
   reason: 'severe-lag' | 'sustained-lag' | 'recovered';
   measuredFps: number;
   p95FrameMs?: number;
+  resolutionScale?: number;
 }
 
 export interface PerformanceTelemetry {
@@ -139,6 +140,7 @@ export interface PerformanceTelemetry {
   profileName: AdaptiveProfileName;
   avgFps: number;
   p95FrameMs: number;
+  resolutionScale: number;
   downgrades: number;
   recoveries: number;
 }
@@ -292,6 +294,8 @@ export class PerformanceGovernor {
   private tierBlockUntil = new Map<number, number>();
   private lastAvgFps = 60;
   private lastP95Ms = 16.6;
+  private resolutionScale = 1.0;
+  private lastResAdjustSec = -999;
 
   constructor(
     initialQuality: GraphicsQuality,
@@ -308,6 +312,10 @@ export class PerformanceGovernor {
     return QUALITY_LADDER[this.currentIdx];
   }
 
+  public get adaptiveResolutionScale(): number {
+    return this.resolutionScale;
+  }
+
   public getTelemetry(): PerformanceTelemetry {
     const q = this.currentQuality;
     return {
@@ -315,6 +323,7 @@ export class PerformanceGovernor {
       profileName: getQualityProfileSpec(q).profileName,
       avgFps: Math.round(this.lastAvgFps),
       p95FrameMs: Number(this.lastP95Ms.toFixed(1)),
+      resolutionScale: Number(this.resolutionScale.toFixed(2)),
       downgrades: this.downgradeCount,
       recoveries: this.recoveryCount,
     };
@@ -329,6 +338,7 @@ export class PerformanceGovernor {
       this.autoDroppedOnce = false;
       this.downgradeCount = 0;
       this.recoveryCount = 0;
+      this.resolutionScale = 1.0;
       this.tierBlockUntil.clear();
       this.resetWarmup(3.0);
     }
@@ -417,6 +427,17 @@ export class PerformanceGovernor {
       this.highFpsStreakBuckets = 0;
     }
 
+    // Bounded gentle Dynamic Render Resolution (0.85..1.00) when at floor tier or gently trimming load
+    if (this.elapsedActiveSec - this.lastResAdjustSec >= 4.0) {
+      if (effectiveFps < 46 && this.resolutionScale > 0.85) {
+        this.resolutionScale = Math.max(0.85, Number((this.resolutionScale - 0.05).toFixed(2)));
+        this.lastResAdjustSec = this.elapsedActiveSec;
+      } else if (effectiveFps >= 56 && effectiveP95Ms <= 21 && this.resolutionScale < 1.0) {
+        this.resolutionScale = Math.min(1.0, Number((this.resolutionScale + 0.05).toFixed(2)));
+        this.lastResAdjustSec = this.elapsedActiveSec;
+      }
+    }
+
     // 1. SEVERE LAG RESCUE: avg FPS < 22 over last 2.0 seconds (4 buckets) -> fast rescue!
     if (this.bucketHistory.length >= 4 && this.currentIdx > this.floorIdx) {
       const recent4 = this.bucketHistory.slice(-4);
@@ -434,17 +455,20 @@ export class PerformanceGovernor {
           reason: 'severe-lag',
           measuredFps: Math.round(avg4),
           p95FrameMs: Number(p95Avg4.toFixed(1)),
+          resolutionScale: this.resolutionScale,
         };
       }
     }
 
     // 2. SUSTAINED LAG / POOR FRAME PACING STEP-DOWN:
     // avg FPS < 42 OR persistent choppy pacing (avg < 50 with P95 > 29ms) over 3.0s (6 buckets)
+    // Respects steady 30Hz battery-saver lock (28.5..31.5 FPS with rock-solid <36ms P95) so mobile devices aren't forced!
     if (this.bucketHistory.length >= 6 && this.currentIdx > this.floorIdx) {
       const recent6 = this.bucketHistory.slice(-6);
       const avg6 = recent6.reduce((a, b) => a + b.fps, 0) / recent6.length;
       const p95Avg6 = recent6.reduce((a, b) => a + b.p95Ms, 0) / recent6.length;
-      if (avg6 < 42 || (avg6 < 50 && p95Avg6 > 29)) {
+      const steady30Cap = avg6 >= 28.5 && avg6 <= 31.5 && p95Avg6 <= 35.5 && this.currentIdx <= 1;
+      if (!steady30Cap && (avg6 < 42 || (avg6 < 50 && p95Avg6 > 29))) {
         const previous = QUALITY_LADDER[this.currentIdx];
         const prevIdx = this.currentIdx;
         this.currentIdx = Math.max(this.floorIdx, this.currentIdx - 1);
@@ -456,6 +480,7 @@ export class PerformanceGovernor {
           reason: 'sustained-lag',
           measuredFps: Math.round(avg6),
           p95FrameMs: Number(p95Avg6.toFixed(1)),
+          resolutionScale: this.resolutionScale,
         };
       }
     }
@@ -486,6 +511,7 @@ export class PerformanceGovernor {
         reason: 'recovered',
         measuredFps: Math.round(effectiveFps),
         p95FrameMs: Number(effectiveP95Ms.toFixed(1)),
+        resolutionScale: this.resolutionScale,
       };
     }
 

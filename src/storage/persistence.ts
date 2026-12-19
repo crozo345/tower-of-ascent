@@ -18,6 +18,7 @@ const PLAYER_ID_KEY = 'tower_of_ascent_player_id_v1';
 const OUTFIT_KEY = 'tower_of_ascent_outfit_v1';
 const ONBOARDING_KEY = 'tower_of_ascent_onboarding_v1';
 const AUTH_USER_KEY = 'tower_of_ascent_auth_user_v1';
+const GOLDEN_CARPET_KEY = 'tower_of_ascent_golden_carpet_v1';
 export const ONLINE_TOKEN_KEY = 'tower-of-ascent:token';
 
 export type OnboardingTipId = 'customize' | 'language' | 'account';
@@ -47,6 +48,28 @@ export function saveOutfit(outfit: CharacterOutfit): void {
     localStorage.setItem(OUTFIT_KEY, JSON.stringify(outfit));
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+export function isGoldenCarpetUnlockedLocally(): boolean {
+  try {
+    return localStorage.getItem(GOLDEN_CARPET_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marks Golden Carpet unlocked locally and returns `true` ONLY on the very first unlock
+ * so the reward modal never repeats on subsequent tower completions.
+ */
+export function markGoldenCarpetUnlockedLocally(): boolean {
+  try {
+    if (localStorage.getItem(GOLDEN_CARPET_KEY) === '1') return false;
+    localStorage.setItem(GOLDEN_CARPET_KEY, '1');
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -261,44 +261,169 @@ export function toolModel(item: Item) {
       part(g, starGeom.clone(), gemColor, 0, 0.05, s * 0.108, { emissive: gemColor, emissiveIntensity: 0.45 });
     }
     starGeom.dispose();
-  } else if (item === 'carpet') {
-    // 3. Ornate Sculpted Windward Royal Magic Flying Carpet
-    // Main layered woven velvet carpet deck + golden outer trim border
-    box(g, brass, 0, 0, 0, 1.32, 0.075, 1.98, 0.03);
-    box(g, 0x6f1d9c, 0, 0.022, 0, 1.20, 0.068, 1.84, 0.025);
-    box(g, 0x9333ea, 0, 0.048, 0, 0.98, 0.04, 1.56, 0.018);
+  } else if (item === 'carpet' || item === 'carpet_rainbow') {
+    const isRainbow = item === 'carpet_rainbow';
+    if (!isRainbow) {
+      // A. Golden Carpet (Tower Summit Reward): Gleaming Radiant Gold Woven Magic Carpet + 4 Corner Tassels
+      box(g, brassDark, 0, 0, 0, 1.32, 0.075, 1.98, 0.03, { roughness: 0.24, metalness: 0.72 });
+      box(g, 0xfacc15, 0, 0.022, 0, 1.20, 0.068, 1.84, 0.025, {
+        roughness: 0.22,
+        metalness: 0.62,
+        emissive: 0xca8a04,
+        emissiveIntensity: 0.28,
+      });
+      box(g, 0xfef08a, 0, 0.048, 0, 0.96, 0.036, 1.54, 0.018, {
+        roughness: 0.18,
+        metalness: 0.58,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.22,
+      });
 
-    // Ornate golden inner filigree border strips & corner diamond studs
-    for (const s of [-1, 1]) {
-      box(g, brass, s * 0.52, 0.064, 0, 0.042, 0.024, 1.66, 0.008);
-      box(g, brass, 0, 0.064, s * 0.82, 1.06, 0.024, 0.042, 0.008);
-      for (const tz of [-1, 1]) {
-        const stud = box(g, brass, s * 0.36, 0.074, tz * 0.64, 0.14, 0.028, 0.14, 0.008);
-        stud.rotation.y = Math.PI / 4;
+      // Ornate golden filigree borders & corner diamond studs
+      for (const s of [-1, 1]) {
+        box(g, brassDark, s * 0.52, 0.064, 0, 0.042, 0.024, 1.66, 0.008);
+        box(g, brassDark, 0, 0.064, s * 0.82, 1.06, 0.024, 0.042, 0.008);
+        for (const tz of [-1, 1]) {
+          const stud = box(g, 0xfffbeb, s * 0.36, 0.072, tz * 0.64, 0.13, 0.026, 0.13, 0.008, {
+            emissive: 0xfde047,
+            emissiveIntensity: 0.35,
+            metalness: 0.7,
+          });
+          stud.rotation.y = Math.PI / 4;
+        }
       }
-    }
 
-    // Center layered diamond medallion + glowing sky crystal
-    const medOuter = box(g, brass, 0, 0.072, 0, 0.62, 0.028, 0.62, 0.008);
-    medOuter.rotation.y = Math.PI / 4;
-    const medMid = box(g, ink, 0, 0.088, 0, 0.44, 0.024, 0.44, 0.006);
-    medMid.rotation.y = Math.PI / 4;
-    const gem = part(g, new T.OctahedronGeometry(0.135), cyan, 0, 0.125, 0, {
-      emissive: cyan,
-      emissiveIntensity: 0.9,
-      roughness: 0.16,
-    });
-    gem.scale.set(1, 0.45, 1);
+      // Center sun medallion
+      const medOuter = box(g, brassDark, 0, 0.072, 0, 0.58, 0.026, 0.58, 0.008);
+      medOuter.rotation.y = Math.PI / 4;
+      const gem = part(g, new T.OctahedronGeometry(0.135), 0xfef08a, 0, 0.118, 0, {
+        emissive: 0xfacc15,
+        emissiveIntensity: 0.85,
+        roughness: 0.16,
+        metalness: 0.5,
+      });
+      gem.scale.set(1, 0.45, 1);
 
-    // Aerodynamic upturned front & rear curved flaps + braided golden tassels
-    for (const s of [-1, 1]) {
-      const flap = box(g, 0x8628b8, 0, 0.072, s * 0.96, 1.26, 0.08, 0.24, 0.032);
-      flap.rotation.x = -s * 0.42;
-      const flapTrim = box(g, brass, 0, 0.11, s * 1.06, 1.28, 0.045, 0.06, 0.015);
-      flapTrim.rotation.x = -s * 0.42;
-      for (let j = -5; j <= 5; j++) {
-        const tassel = part(g, new T.CylinderGeometry(0.018, 0.032, 0.22, 6), brass, j * 0.115, 0.075, s * 1.18);
-        tassel.rotation.x = Math.PI / 2 - s * 0.28;
+      // Aerodynamic upturned front & rear curved flaps + 4 iconic sculpted corner golden tassels
+      for (const s of [-1, 1]) {
+        const flap = box(g, 0xeab308, 0, 0.072, s * 0.96, 1.26, 0.08, 0.24, 0.032, {
+          roughness: 0.24,
+          metalness: 0.64,
+        });
+        flap.rotation.x = -s * 0.42;
+        const flapTrim = box(g, 0xfef08a, 0, 0.11, s * 1.06, 1.28, 0.045, 0.06, 0.015, {
+          roughness: 0.2,
+          metalness: 0.72,
+        });
+        flapTrim.rotation.x = -s * 0.42;
+        for (const sx of [-1, 1]) {
+          // Braided collar + teardrop corner tassel matching reference
+          const collar = part(g, new T.CylinderGeometry(0.055, 0.055, 0.08, 10), 0xfef3c7, sx * 0.64, 0.08, s * 1.06);
+          collar.rotation.z = sx * 0.35;
+          collar.rotation.x = Math.PI / 2 - s * 0.22;
+          const tuft = part(g, new T.ConeGeometry(0.078, 0.28, 10), brass, sx * 0.74, 0.05, s * 1.20, {
+            emissive: 0xd97706,
+            emissiveIntensity: 0.22,
+          });
+          tuft.rotation.z = -sx * 0.42;
+          tuft.rotation.x = Math.PI / 2 + s * 0.38;
+        }
+      }
+    } else {
+      // B. Rainbow Trail Carpet (Shop Exclusive): Royal Purple & Gold Sculpted Frame + Smooth Prismatic Rainbow Woven Deck
+      box(g, brass, 0, 0, 0, 1.36, 0.078, 2.02, 0.032, {
+        roughness: 0.22,
+        metalness: 0.74,
+        emissive: 0x7e22ce,
+        emissiveIntensity: 0.22,
+      });
+      box(g, 0x581c87, 0, 0.022, 0, 1.24, 0.068, 1.88, 0.026, {
+        roughness: 0.32,
+        metalness: 0.3,
+        emissive: 0x6b21a8,
+        emissiveIntensity: 0.35,
+      });
+
+      // Smooth prismatic rainbow canvas texture over the inner woven deck
+      const rc = document.createElement('canvas');
+      rc.width = 256;
+      rc.height = 256;
+      const rctx = rc.getContext('2d');
+      if (rctx) {
+        const grad = rctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.0, '#7c3aed');
+        grad.addColorStop(0.18, '#3b82f6');
+        grad.addColorStop(0.38, '#22d3ee');
+        grad.addColorStop(0.56, '#34d399');
+        grad.addColorStop(0.76, '#facc15');
+        grad.addColorStop(0.92, '#fb923c');
+        grad.addColorStop(1.0, '#f43f5e');
+        rctx.fillStyle = grad;
+        rctx.fillRect(0, 0, 256, 256);
+        // Subtle royal gold woven diamond filigree overlay
+        rctx.strokeStyle = 'rgba(255, 224, 120, 0.48)';
+        rctx.lineWidth = 6;
+        rctx.strokeRect(10, 10, 236, 236);
+        rctx.lineWidth = 3;
+        rctx.beginPath();
+        rctx.moveTo(128, 28);
+        rctx.lineTo(222, 128);
+        rctx.lineTo(128, 228);
+        rctx.lineTo(34, 128);
+        rctx.closePath();
+        rctx.stroke();
+      }
+      const rainbowTex = new T.CanvasTexture(rc);
+      rainbowTex.colorSpace = T.SRGBColorSpace;
+      const deckMesh = new T.Mesh(
+        new RoundedBoxGeometry(1.04, 0.042, 1.62, 2, 0.016),
+        new T.MeshStandardMaterial({
+          map: rainbowTex,
+          roughness: 0.24,
+          metalness: 0.26,
+          emissive: 0xffffff,
+          emissiveMap: rainbowTex,
+          emissiveIntensity: 0.42,
+        })
+      );
+      deckMesh.position.set(0, 0.05, 0);
+      g.add(deckMesh);
+
+      // Royal purple & gold filigree trims + prismatic center crystal
+      for (const s of [-1, 1]) {
+        box(g, brass, s * 0.55, 0.066, 0, 0.044, 0.024, 1.70, 0.008);
+        box(g, brass, 0, 0.066, s * 0.85, 1.12, 0.024, 0.044, 0.008);
+      }
+      const gem = part(g, new T.OctahedronGeometry(0.145), 0xf0abfc, 0, 0.125, 0, {
+        emissive: 0xc084fc,
+        emissiveIntensity: 1.15,
+        roughness: 0.14,
+      });
+      gem.scale.set(1, 0.46, 1);
+
+      // Upturned purple-gold aerodynamic flaps + prismatic corner tassels
+      const cornerColors = [0x38bdf8, 0xa855f7, 0x34d399, 0xfacc15];
+      let cIdx = 0;
+      for (const s of [-1, 1]) {
+        const flap = box(g, 0x6b21a8, 0, 0.072, s * 0.98, 1.30, 0.08, 0.24, 0.032, {
+          emissive: 0x581c87,
+          emissiveIntensity: 0.35,
+        });
+        flap.rotation.x = -s * 0.42;
+        const flapTrim = box(g, brass, 0, 0.11, s * 1.08, 1.32, 0.045, 0.06, 0.015);
+        flapTrim.rotation.x = -s * 0.42;
+        for (const sx of [-1, 1]) {
+          const col = cornerColors[cIdx++ % cornerColors.length];
+          const collar = part(g, new T.CylinderGeometry(0.056, 0.056, 0.085, 10), brass, sx * 0.66, 0.08, s * 1.08);
+          collar.rotation.z = sx * 0.35;
+          collar.rotation.x = Math.PI / 2 - s * 0.22;
+          const tuft = part(g, new T.ConeGeometry(0.082, 0.30, 10), col, sx * 0.76, 0.05, s * 1.22, {
+            emissive: col,
+            emissiveIntensity: 0.65,
+          });
+          tuft.rotation.z = -sx * 0.42;
+          tuft.rotation.x = Math.PI / 2 + s * 0.38;
+        }
       }
     }
   } else if (item === 'taser') {
@@ -596,13 +721,16 @@ export function shop() {
   const labelMap: Record<typeof shopItems[number], string> = {
     hook: 'HOOK',
     slap: 'SLAP',
-    carpet: 'CARPET',
+    carpet: 'RAINBOW CARPET',
   };
-  const accentMap = [cyan, coral, 0xbc73fa];
+  const accentMap = [cyan, coral, 0xc084fc];
 
   const displays = shopItems.map((item, i) => {
     const z = stallZ[item];
     const accent = accentMap[i];
+    // Carpet stall exclusively showcases & sells the Rainbow Trail Carpet (Golden Carpet is Tower Summit reward!)
+    const displayItem: Item = item === 'carpet' ? 'carpet_rainbow' : item;
+    const stallPrice = item === 'carpet' ? prices.carpet_rainbow : prices[item];
 
     // Tiered stone & brass pedestal
     part(g, new T.CylinderGeometry(1.02, 1.12, 0.22, 24), ink, 13.35, 0.26, z);
@@ -615,7 +743,7 @@ export function shop() {
     });
 
     // Floating 3D tool showcase (ONLY the tool itself gently floats/turns!)
-    const model = toolModel(item);
+    const model = toolModel(displayItem);
     model.position.set(13.35, 1.98, z);
     if (item === 'carpet') {
       model.scale.setScalar(0.74);
@@ -628,7 +756,7 @@ export function shop() {
     // 100% STATIC Pedestal Price Stand & 3D Coin Icon (Strictly stepped X — ZERO Z-fighting!)
     box(g, brass, 12.34, 0.56, z, 0.18, 0.72, 1.78, 0.04);
     box(g, ink, 12.22, 0.56, z, 0.14, 0.62, 1.66, 0.03);
-    staticSign(g, `    ${prices[item]}`, 12.12, 0.56, z, 1.56, 0.54, -Math.PI / 2, {
+    staticSign(g, `    ${stallPrice}`, 12.12, 0.56, z, 1.56, 0.54, -Math.PI / 2, {
       subtext: labelMap[item],
     });
     // Static sculpted 3D golden coin icon inset cleanly proud of the price sign
@@ -767,4 +895,187 @@ export function glassCourt() {
   g.add(exitPortal.group);
 
   return g;
+}
+
+let _sharedRainbowTrailTex: T.CanvasTexture | null = null;
+function getRainbowTrailTexture(): T.CanvasTexture {
+  if (_sharedRainbowTrailTex) return _sharedRainbowTrailTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    // Horizontal U = trail length (0 at carpet -> 1 at tail fadeout), Vertical V = rainbow bands across width
+    const bandGrad = ctx.createLinearGradient(0, 0, 0, 128);
+    bandGrad.addColorStop(0.0, '#ff4d6d');
+    bandGrad.addColorStop(0.18, '#fb923c');
+    bandGrad.addColorStop(0.36, '#facc15');
+    bandGrad.addColorStop(0.54, '#34d399');
+    bandGrad.addColorStop(0.74, '#38bdf8');
+    bandGrad.addColorStop(0.90, '#a855f7');
+    bandGrad.addColorStop(1.0, '#ec4899');
+    ctx.fillStyle = bandGrad;
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Smooth alpha fade along length (U=0 strong -> U=1 transparent) and soft edges on V
+    ctx.globalCompositeOperation = 'destination-in';
+    const fadeLen = ctx.createLinearGradient(0, 0, 128, 0);
+    fadeLen.addColorStop(0.0, 'rgba(255,255,255,0.88)');
+    fadeLen.addColorStop(0.45, 'rgba(255,255,255,0.58)');
+    fadeLen.addColorStop(0.82, 'rgba(255,255,255,0.20)');
+    fadeLen.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = fadeLen;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.wrapS = T.ClampToEdgeWrapping;
+  tex.wrapT = T.ClampToEdgeWrapping;
+  _sharedRainbowTrailTex = tex;
+  return tex;
+}
+
+/**
+ * Pooled, zero-allocation 3D Rainbow Ribbon Trail flowing smoothly behind the Rainbow Trail Carpet.
+ */
+export class RainbowCarpetTrail {
+  private static readonly SEGMENTS = 22;
+  private readonly centers: T.Vector3[] = [];
+  private readonly rights: T.Vector3[] = [];
+  private readonly positions: Float32Array;
+  private readonly geom: T.BufferGeometry;
+  private readonly mat: T.MeshBasicMaterial;
+  public readonly mesh: T.Mesh;
+  private initialized = false;
+  private sampleAccum = 0;
+
+  constructor(scene: T.Scene) {
+    const N = RainbowCarpetTrail.SEGMENTS;
+    for (let i = 0; i < N; i++) {
+      this.centers.push(new T.Vector3());
+      this.rights.push(new T.Vector3(1, 0, 0));
+    }
+    this.positions = new Float32Array(N * 2 * 3);
+    const uvs = new Float32Array(N * 2 * 2);
+    const indices: number[] = [];
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1);
+      uvs[i * 4 + 0] = u;
+      uvs[i * 4 + 1] = 0;
+      uvs[i * 4 + 2] = u;
+      uvs[i * 4 + 3] = 1;
+      if (i < N - 1) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+    this.geom = new T.BufferGeometry();
+    const posAttr = new T.BufferAttribute(this.positions, 3);
+    posAttr.setUsage(T.DynamicDrawUsage);
+    this.geom.setAttribute('position', posAttr);
+    this.geom.setAttribute('uv', new T.BufferAttribute(uvs, 2));
+    this.geom.setIndex(indices);
+
+    this.mat = new T.MeshBasicMaterial({
+      map: getRainbowTrailTexture(),
+      transparent: true,
+      opacity: 0.9,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.NormalBlending,
+      toneMapped: false,
+    });
+    this.mesh = new T.Mesh(this.geom, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 4;
+    scene.add(this.mesh);
+  }
+
+  public reset(): void {
+    this.initialized = false;
+    this.sampleAccum = 0;
+    this.mesh.visible = false;
+  }
+
+  public update(
+    dt: number,
+    active: boolean,
+    anchorX: number,
+    anchorY: number,
+    anchorZ: number,
+    yaw: number,
+    t: number
+  ): void {
+    if (!active) {
+      if (this.mesh.visible) this.reset();
+      return;
+    }
+    const N = RainbowCarpetTrail.SEGMENTS;
+    // Carpet rear center (behind player facing yaw) + perpendicular right vector
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    const rearX = anchorX - fwdX * 0.92;
+    const rearY = anchorY + 0.04;
+    const rearZ = anchorZ - fwdZ * 0.92;
+
+    if (!this.initialized) {
+      for (let i = 0; i < N; i++) {
+        this.centers[i].set(rearX - fwdX * i * 0.14, rearY, rearZ - fwdZ * i * 0.14);
+        this.rights[i].set(rightX, 0, rightZ);
+      }
+      this.initialized = true;
+    }
+
+    this.sampleAccum += dt;
+    const movedSq =
+      (rearX - this.centers[0].x) ** 2 +
+      (rearY - this.centers[0].y) ** 2 +
+      (rearZ - this.centers[0].z) ** 2;
+
+    // Shift trail history cleanly at steady cadence (or when carpet moves) so hovering still shows gentle flow
+    if (this.sampleAccum >= 0.022 || movedSq > 0.06) {
+      this.sampleAccum = 0;
+      for (let i = N - 1; i > 0; i--) {
+        this.centers[i].copy(this.centers[i - 1]);
+        this.rights[i].copy(this.rights[i - 1]);
+        // Subtle dreamy hover drift behind carpet even when hovering slowly
+        if (movedSq < 0.008) {
+          this.centers[i].x -= fwdX * 0.09;
+          this.centers[i].z -= fwdZ * 0.09;
+        }
+      }
+    }
+    this.centers[0].set(rearX, rearY, rearZ);
+    this.rights[0].set(rightX, 0, rightZ);
+
+    const pos = this.positions;
+    for (let i = 0; i < N; i++) {
+      const f = i / (N - 1);
+      const halfW = 0.56 * (1 - f * 0.62);
+      const waveY = Math.sin(t * 7.5 - i * 0.45) * 0.045 * f;
+      const c = this.centers[i];
+      const r = this.rights[i];
+      const idx = i * 6;
+      pos[idx + 0] = c.x - r.x * halfW;
+      pos[idx + 1] = c.y + waveY;
+      pos[idx + 2] = c.z - r.z * halfW;
+      pos[idx + 3] = c.x + r.x * halfW;
+      pos[idx + 4] = c.y + waveY;
+      pos[idx + 5] = c.z + r.z * halfW;
+    }
+    (this.geom.getAttribute('position') as T.BufferAttribute).needsUpdate = true;
+    this.mesh.visible = true;
+  }
+
+  public dispose(): void {
+    this.mesh.removeFromParent();
+    this.geom.dispose();
+    this.mat.dispose();
+  }
 }

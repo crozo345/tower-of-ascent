@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { items, type Item } from './protocol';
+import { isCarpetItem, items, type Item } from './protocol';
 import { release, toolModel } from './models';
 
 const cache = new Map<Item, string>();
@@ -44,7 +44,7 @@ export function getItemThumbnails(): Record<string, string> {
     for (const item of items) {
       if (cache.has(item)) continue;
       const model = toolModel(item);
-      if (item === 'carpet') {
+      if (isCarpetItem(item)) {
         model.rotation.set(0.36, -0.58, 0.08);
       } else if (item === 'hook' || item === 'taser') {
         model.rotation.set(0.18, -0.62, -0.25);

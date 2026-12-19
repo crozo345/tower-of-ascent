@@ -7,12 +7,14 @@ import type {PlayerController,PlayerEvents} from '../game/PlayerController';
 import type {InputState} from '../types/game';
 import type {Account,Avatar,Frame,Item,JoinErrorCode,JoinRequest,RoomState} from './protocol';
 import type {AchievementId,ProgressionSnapshot} from './progression';
-import {plaque,release,shop,toolModel,glassCourt} from './models';
+import {plaque,release,shop,toolModel,glassCourt,RainbowCarpetTrail} from './models';
 import {buildFireSlapObbyVisuals,type FireSlapObbyHandle} from './FireSlapObbyBuilder';
-import {FIRE_START_POS,inFireSlapZone,WS_CLOSE_CODES} from './protocol';
+import {CARPET_SPECS,FIRE_START_POS,inFireSlapZone,isCarpetItem,WS_CLOSE_CODES} from './protocol';
 
 export type ProgressionEventMsg={xpGained:number;coinGained?:number;leveledUp:boolean;newLevel:number;unlockedAchievements:AchievementId[];source?:string;stamp:number};
-export type View={frame?:Frame;account?:Account;room?:RoomState;error?:JoinErrorCode;notice?:string;stamp?:number;progression?:ProgressionSnapshot;progEvent?:ProgressionEventMsg};
+export type CarpetUnlockMsg={item:'carpet';stamp:number};
+export type View={frame?:Frame;account?:Account;room?:RoomState;error?:JoinErrorCode;notice?:string;stamp?:number;progression?:ProgressionSnapshot;progEvent?:ProgressionEventMsg;carpetUnlock?:CarpetUnlockMsg};
+const _frustumSphere = new T.Sphere(new T.Vector3(), 1.85);
 class Visual {
   private goal=new T.Vector3();
   private handPoint=new T.Vector3();
@@ -25,7 +27,7 @@ class Visual {
   private wasGrounded=true;
   private prevVy=0;
   private lastSlapFxSeq=0;
-  rig:CharacterMesh; label?:T.Sprite; labelName=''; hand?:T.Group; carpet?:T.Group; rope?:T.Line; zapCyan?:T.Line; zapYellow?:T.Line;
+  rig:CharacterMesh; label?:T.Sprite; labelName=''; hand?:T.Group; carpet?:T.Group; rainbowTrail?:RainbowCarpetTrail; rope?:T.Line; zapCyan?:T.Line; zapYellow?:T.Line;
   equipped:Item|null=null; swing=0;hit=0;animation=0;local:boolean;
   carpetPitch=0; carpetRoll=0; prevYaw=0;
   constructor(scene:T.Scene,a:Avatar,local?:CharacterMesh){
@@ -51,13 +53,14 @@ class Visual {
     }
   }
   clear(){if(this.hand)release(this.hand);if(this.carpet)release(this.carpet);
+    if(this.rainbowTrail){this.rainbowTrail.dispose();this.rainbowTrail=undefined;}
     if(this.rope){this.rope.geometry.dispose();(this.rope.material as T.Material).dispose();this.rope.removeFromParent();}
     if(this.zapCyan){this.zapCyan.geometry.dispose();(this.zapCyan.material as T.Material).dispose();this.zapCyan.removeFromParent();}
     if(this.zapYellow){this.zapYellow.geometry.dispose();(this.zapYellow.material as T.Material).dispose();this.zapYellow.removeFromParent();}
     this.hand=this.carpet=this.rope=this.zapCyan=this.zapYellow=undefined;
   }
   dispose(){this.clear();if(this.label)release(this.label);if(!this.local)this.rig.dispose();}
-  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,viewerPos:T.Vector3,localFlyingOverride?:boolean,onSlapFx?:(item:string,pos:[number,number,number])=>void){
+  draw(a:Avatar,dt:number,scene:T.Scene,t:number,age:number,viewerPos:T.Vector3,frustum?:T.Frustum,localFlyingOverride?:boolean,onSlapFx?:(item:string,pos:[number,number,number])=>void){
     const isFlying=this.local&&localFlyingOverride!==undefined?localFlyingOverride:a.flying;
     if(!this.local){
       const nextSkinId=a.skinId??'classic';
@@ -96,28 +99,40 @@ class Visual {
       const distSq=pos.distanceToSquared(goal);
       pos.lerp(goal,distSq>25?1:1-Math.exp(-dt*13));
 
-      // Distance-based visual LOD: hide far-away avatars (>95m) & halve animation cost for distant ones (45–95m)
+      // Distance + Camera Frustum Culling: hide >90m avatars & skip skeletal work when behind camera!
       const viewerDistSq=pos.distanceToSquared(viewerPos);
-      if(viewerDistSq>95*95){
+      if(viewerDistSq>90*90){
         this.rig.root.visible=false;
+        this.rainbowTrail?.reset();
         return;
       }
       this.rig.root.visible=true;
       const yaw=this.rig.root.rotation.y,delta=a.yaw-yaw;
       const facing=yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*16));
+      const inView=!frustum||viewerDistSq<16*16||frustum.intersectsSphere(_frustumSphere.set(_frustumSphere.center.set(pos.x,pos.y+1.1,pos.z),2.2));
+      if(!inView){
+        this.rig.root.rotation.y=facing;
+        return;
+      }
       const rawSpeed=Math.hypot(a.v[0],a.v[2]);
       const animBlend=1-Math.exp(-dt*12);
       this.smoothSpeed+=(rawSpeed-this.smoothSpeed)*animBlend;
       this.smoothVy+=(a.v[1]-this.smoothVy)*animBlend;
       this.lodToggle=!this.lodToggle;
-      if(viewerDistSq<=45*45||this.lodToggle){
+      if(viewerDistSq<=42*42||this.lodToggle){
         this.rig.update(dt,pos,facing,this.smoothSpeed,this.smoothVy,a.ground,a.ground?pos.y:null,a.climbing,this.smoothVy,this.smoothSpeed>8,false,isFlying,a.shocked??0,a.ragdoll??0);
       }else{
         this.rig.root.rotation.y=facing;
       }
     }
     if(this.equipped!==a.equipped){this.clear();this.equipped=a.equipped;
-      if(a.equipped==='carpet'){this.carpet=toolModel('carpet');this.rig.root.add(this.carpet);}
+      if(isCarpetItem(a.equipped)){
+        this.carpet=toolModel(a.equipped);
+        this.rig.root.add(this.carpet);
+        if(a.equipped==='carpet_rainbow'){
+          this.rainbowTrail=new RainbowCarpetTrail(scene);
+        }
+      }
       else if(a.equipped==='taser'){this.hand=toolModel('taser');this.hand.scale.setScalar(.86);this.hand.position.set(0,-.26,.24);this.hand.rotation.set(0.08,0,0);this.rig.toolHand.add(this.hand);}
       else if(a.equipped){this.hand=toolModel(a.equipped);this.hand.scale.setScalar(.76);this.hand.position.set(0,-.32,.31);this.hand.rotation.x=1.45;this.rig.toolHand.add(this.hand);}
     }
@@ -164,9 +179,14 @@ class Visual {
         const hoverY = -0.06 + Math.sin(t * 5.2) * 0.055;
         this.carpet.position.set(0, hoverY, 0);
         this.carpet.rotation.set(this.carpetPitch, 0, this.carpetRoll);
+        if (this.rainbowTrail) {
+          const rp = this.rig.root.position;
+          this.rainbowTrail.update(dt, true, rp.x, rp.y + hoverY, rp.z, this.rig.root.rotation.y, t);
+        }
       } else {
         this.carpetPitch = 0;
         this.carpetRoll = 0;
+        this.rainbowTrail?.update(dt, false, 0, 0, 0, 0, t);
       }
     }
     if(a.anchor&&this.hand){
@@ -236,6 +256,13 @@ export class World {
   private readonly localPickedCoins=new Set<string>();
   private readonly soundedCoinIds=new Set<string>();
   private readonly _prevLocalPos=new T.Vector3();
+  private readonly _anchorDelta=new T.Vector3();
+  private readonly _frustum=new T.Frustum();
+  private readonly _projScreenMatrix=new T.Matrix4();
+  private readonly _stepInput:InputState={moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false,flyDownPressed:false};
+  private readonly _zeroInput:InputState={moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false,flyDownPressed:false};
+  private _boundEvents?:PlayerEvents;
+  private _onlineEvents?:PlayerEvents;
   public readonly renderPosition=new T.Vector3(0,0.55,2.5);
   public localShocked=0;
   public localRagdoll=0;
@@ -344,6 +371,12 @@ export class World {
         this.flush();
         return;
       }
+      if(m.type==='carpetUnlock'&&m.item==='carpet'){
+        this.view.carpetUnlock={item:'carpet',stamp:Date.now()};
+        this.fx('summit');
+        this.flush();
+        return;
+      }
       if(m.type==='teleport'&&Array.isArray(m.p)){
         this.pendingTeleport={p:m.p,yaw:typeof m.yaw==='number'?m.yaw:Math.PI};
         this.localFlying=false;this.localAnchor=null;
@@ -425,8 +458,8 @@ export class World {
     const item=f?.players.find(a=>a.id===f.id)?.equipped;
     if(!item)return;
     this.lastLocalUse=now;
-    // Instant zero-latency local Flying Carpet takeoff/landing (no 250ms server round-trip delay!)
-    if(item==='carpet'&&this.localShocked<=0&&this.localRagdoll<=0){
+    // Instant zero-latency local Flying Carpet takeoff/landing (supports BOTH Golden & Rainbow Carpets!)
+    if(isCarpetItem(item)&&this.localShocked<=0&&this.localRagdoll<=0){
       const me=f?.players.find(a=>a.id===f.id);
       const inArena=me&&me.p[0]<-30;
       if(!inArena){
@@ -484,8 +517,14 @@ export class World {
     }
     return bestId;
   }
-  draw(dt:number,rig:CharacterMesh){const f=this.view.frame;if(!f)return;
+  draw(dt:number,rig:CharacterMesh,camera?:T.Camera){const f=this.view.frame;if(!f)return;
     const viewerPos=this.renderPosition;
+    let frustum:T.Frustum|undefined;
+    if(camera){
+      this._projScreenMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+      frustum=this._frustum;
+    }
     // Stagger new remote avatar instantiation (max 1 per frame) so joining a busy Lobby NEVER drops FPS!
     let createdRemoteThisFrame=false;
     for(const a of f.players){
@@ -497,7 +536,7 @@ export class World {
         this.visuals.set(a.id,visual);
         if(!isMe)createdRemoteThisFrame=true;
       }
-      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,viewerPos,isMe?this.localFlying:undefined,(item,pos)=>{
+      visual.draw(a,dt,this.scene,this.displayTime,this.sampleAge,viewerPos,frustum,isMe?this.localFlying:undefined,(item,pos)=>{
         this.fx(`slapFx:${item}:${pos[0].toFixed(1)},${pos[1].toFixed(1)},${pos[2].toFixed(1)}`);
       });
     }
@@ -556,7 +595,7 @@ export class World {
 
     // Sync tool toggle state (Carpet / Grappling Hook) smoothly from server tool activation
     if(meAvatar){
-      if(meAvatar.equipped!=='carpet')this.localFlying=false;
+      if(!isCarpetItem(meAvatar.equipped))this.localFlying=false;
       else if(now>=this.localFlyingGraceUntil&&meAvatar.flying!==this.localFlying)this.localFlying=meAvatar.flying;
       if(meAvatar.anchor){
         if(!this.localAnchor){
@@ -586,30 +625,36 @@ export class World {
     this.physicsAcc=Math.min(0.08,this.physicsAcc+dt);
     const inArena=p.position.x < -30;
     const events=localEvents??this.noopEvents;
-    const onlineEvents:PlayerEvents={
-      onJump:(pos)=>events.onJump(pos),
-      onLand:(pos,spd)=>events.onLand(pos,spd),
-      onBounce:(pos)=>events.onBounce(pos),
-      onLadderStep:(pos)=>events.onLadderStep(pos),
-      onWallBump:()=>events.onWallBump(),
-      onCollectCoin:(c)=>{
-        // Instant zero-latency visual + audio feedback; server economy credits authoritative wallet!
-        if(!this.localPickedCoins.has(c.id)){
-          this.localPickedCoins.add(c.id);
-        }
-        if(!this.soundedCoinIds.has(c.id)){
-          this.soundedCoinIds.add(c.id);
-          this.fx('coin');
-        }
-      },
-      onFallRespawn:(pos,reason)=>{
-        this.localFlying=false;this.localAnchor=null;
-        events.onFallRespawn(pos,reason);
-      },
-      onCheckpoint:(id,fl,pos)=>events.onCheckpoint(id,fl,pos),
-      onVictory:()=>{},
-      onZoneEffect:(zone,pos)=>events.onZoneEffect?.(zone,pos),
-    };
+    if(this._boundEvents!==events||!this._onlineEvents){
+      this._boundEvents=events;
+      this._onlineEvents={
+        onJump:(pos)=>events.onJump(pos),
+        onLand:(pos,spd)=>events.onLand(pos,spd),
+        onBounce:(pos)=>events.onBounce(pos),
+        onLadderStep:(pos)=>events.onLadderStep(pos),
+        onWallBump:()=>events.onWallBump(),
+        onCollectCoin:(c)=>{
+          // Instant zero-latency visual + audio feedback; server economy credits authoritative wallet!
+          if(!this.localPickedCoins.has(c.id)){
+            this.localPickedCoins.add(c.id);
+          }
+          if(!this.soundedCoinIds.has(c.id)){
+            this.soundedCoinIds.add(c.id);
+            this.fx('coin');
+          }
+        },
+        onFallRespawn:(pos,reason)=>{
+          this.localFlying=false;this.localAnchor=null;
+          events.onFallRespawn(pos,reason);
+        },
+        onCheckpoint:(id,fl,pos)=>events.onCheckpoint(id,fl,pos),
+        onVictory:()=>{},
+        onZoneEffect:(zone,pos)=>events.onZoneEffect?.(zone,pos),
+      };
+    }
+    const onlineEvents=this._onlineEvents;
+    const equippedItem=meAvatar?.equipped??null;
+    const activeCarpetSpec=this.localFlying&&isCarpetItem(equippedItem)?CARPET_SPECS[equippedItem]:null;
 
     let steps=0;
     while(this.physicsAcc>=physStep&&steps<8){
@@ -621,14 +666,24 @@ export class World {
       this.localShocked=Math.max(0,this.localShocked-physStep);
       this.localRagdoll=Math.max(0,this.localRagdoll-physStep);
 
-      const stepInput:InputState=this.blocked
-        ? {moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false,flyDownPressed:false}
-        : {
-            ...input,
-            jumpJustPressed:this.jumpPending,
-            jumpPressed:input.jumpPressed||this.up,
-            flyDownPressed:input.flyDownPressed||this.down,
-          };
+      let stepInput:InputState;
+      if(this.blocked){
+        stepInput=this._zeroInput;
+      }else{
+        const si=this._stepInput;
+        si.moveX=input.moveX;
+        si.moveZ=input.moveZ;
+        si.sprint=input.sprint;
+        si.camDeltaX=input.camDeltaX;
+        si.camDeltaY=input.camDeltaY;
+        si.camZoomDelta=input.camZoomDelta;
+        si.resetCameraJustPressed=input.resetCameraJustPressed;
+        si.respawnJustPressed=input.respawnJustPressed;
+        si.jumpJustPressed=this.jumpPending;
+        si.jumpPressed=input.jumpPressed||this.up;
+        si.flyDownPressed=input.flyDownPressed||this.down;
+        stepInput=si;
+      }
       this.jumpPending=false;
 
       if(inArena){
@@ -679,26 +734,32 @@ export class World {
       }else{
         if(this.localRagdoll>0){
           // Tower-wide physical ragdoll knockback tumble!
+          p.speedMultiplier=1.0;
           const damp=Math.exp(-(p.grounded?3.2:0.35)*physStep);
           p.velocity.x*=damp;p.velocity.z*=damp;
-          p.step(physStep,{moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false,flyDownPressed:false},yaw,this.tower.colliders,'checkpoint',onlineEvents);
+          p.step(physStep,this._zeroInput,yaw,this.tower.colliders,'checkpoint',onlineEvents);
         }else if(this.localShocked>0){
+          p.speedMultiplier=1.0;
           p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;
-          p.step(physStep,{moveX:0,moveZ:0,jumpPressed:false,jumpJustPressed:false,sprint:false,camDeltaX:0,camDeltaY:0,camZoomDelta:0,resetCameraJustPressed:false,respawnJustPressed:false,flyDownPressed:false},yaw,this.tower.colliders,'checkpoint',onlineEvents);
+          p.step(physStep,this._zeroInput,yaw,this.tower.colliders,'checkpoint',onlineEvents);
         }else{
           if(this.localAnchor){
-            const delta=this.localAnchor.clone().sub(p.position);delta.y-=1;
-            if((this.localAnchorPull-=physStep)<=0||delta.length()<1.15){
+            this._anchorDelta.copy(this.localAnchor).sub(p.position);this._anchorDelta.y-=1;
+            if((this.localAnchorPull-=physStep)<=0||this._anchorDelta.length()<1.15){
               this.localAnchor=null;
             }else{
-              p.velocity.copy(delta.normalize().multiplyScalar(19));
+              p.velocity.copy(this._anchorDelta.normalize().multiplyScalar(19));
               p.grounded=false;
             }
           }
-          if(this.localFlying){
-            const targetVy=stepInput.jumpPressed?9.0:stepInput.flyDownPressed?-9.0:p.position.y<.65?2.2:0;
+          if(this.localFlying&&activeCarpetSpec){
+            p.speedMultiplier=activeCarpetSpec.speedMultiplier;
+            const vSpd=activeCarpetSpec.verticalSpeed;
+            const targetVy=stepInput.jumpPressed?vSpd:stepInput.flyDownPressed?-vSpd:p.position.y<.65?2.2:0;
             p.velocity.y+=(targetVy-p.velocity.y)*.12+32*physStep;
             p.grounded=false;
+          }else{
+            p.speedMultiplier=1.0;
           }
           p.step(physStep,stepInput,yaw,this.tower.colliders,'checkpoint',onlineEvents);
           if(shiftLock&&!p.isClimbing)p.facingYaw=yaw;

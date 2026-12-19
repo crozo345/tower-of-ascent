@@ -8,6 +8,8 @@ import {
   items,
   buyableItems,
   isSlapItem,
+  isCarpetItem,
+  CARPET_SPECS,
   SLAP_SPECS,
   nearStall,
   arena,
@@ -178,8 +180,10 @@ export class Runner {
         const falls=this.player.falls;
         this.runStartMs=Date.now();this.lastTrackedCp=0;
         economy.finish(id);
+        const unlockedGolden=!this.isBot&&economy.unlockFree(id,'carpet');
         if(!this.isBot)this.emitProgress(this.economy.recordProgress(this.id,{type:'victory',timeSec:runSec,falls}));
         this.restart();this.note('summit');
+        if(unlockedGolden)this.send({type:'carpetUnlock',item:'carpet'});
       }};
   }
   note(message:string){this.send({type:'note',message});}
@@ -409,7 +413,7 @@ export class Runner {
     if(!items.includes(item))return;
     if(m.type==='buy'){
       if(!buyableItems.includes(item as BuyableItem))return this.note('declined');
-      const requiredStall = isSlapItem(item) ? 'slap' : item;
+      const requiredStall = isSlapItem(item) ? 'slap' : isCarpetItem(item) ? 'carpet' : item;
       if(nearStall(this.pos)!==requiredStall)return this.note('closer');
       if(!this.economy.buy(this.id,item as BuyableItem))return this.note('declined');
       this.sync();this.note('bought');this.stop();this.equipped=item;return;
@@ -427,8 +431,8 @@ export class Runner {
       this.anchor=hookTarget(this.player.position.clone().add(new V(0,1.4,0)),this.aim,this.map.shapes);
       if(!this.anchor)return this.note('miss');
       this.pull=2.2;this.cooldown=1.2;this.note('hook');
-    }else if(item==='carpet'){
-      // Unlimited flight time — toggle ON/OFF freely anytime!
+    }else if(isCarpetItem(item)){
+      // Unlimited flight time — toggle ON/OFF freely anytime! (Golden Carpet 1.0x / Rainbow Trail Carpet 1.24x)
       this.flying=true;this.player.velocity.y=4;this.note('carpet');
     }else if(item==='taser'){
       // Map-wide Aimed Electric Taser: MUST aim at target player OR tap them directly (mobile/desktop)!
@@ -665,16 +669,18 @@ export class Runner {
           return;
         }
       }
-      // 6. Victory Summit Gate -> Increment Lap, Refresh Coins & Teleport to Spawn!
+      // 6. Victory Summit Gate -> Increment Lap, Unlock Golden Carpet (1st time only!), Refresh Coins & Teleport to Spawn!
       if(p.position.y>=319.0&&Math.abs(p.position.x)<=3.4&&p.position.z>=8.2&&p.position.z<=12.4){
         const runSec=Math.max(5,(Date.now()-this.runStartMs)/1000);
         const falls=p.falls;
         this.runStartMs=Date.now();this.lastTrackedCp=0;
         this.economy.finish(this.id);
+        const unlockedGolden=!this.isBot&&this.economy.unlockFree(this.id,'carpet');
         if(!this.isBot)this.emitProgress(this.economy.recordProgress(this.id,{type:'victory',timeSec:runSec,falls}));
         this.restart();
         this.send({type:'teleport',p:this.player.position.toArray(),yaw:this.player.facingYaw});
         this.note('summit');
+        if(unlockedGolden)this.send({type:'carpetUnlock',item:'carpet'});
       }
       return;
     }
@@ -747,12 +753,17 @@ export class Runner {
       if((this.pull-=step)<=0||delta.length()<1.1)this.stop();
       else {p.velocity.copy(delta.normalize().multiplyScalar(19));p.grounded=false;}
     }
-    if(this.flying){
-      // Unlimited Flying Carpet: smooth responsive up/down/horizontal hover with zero time limit!
+    if(this.flying&&isCarpetItem(this.equipped)){
+      // Unified Flying Carpet physics: Rainbow Trail Carpet flies smoothly faster than Golden Carpet!
+      const cSpec=CARPET_SPECS[this.equipped];
       this.energy=999;
-      const target=this.input.jumpPressed?9.0:this.input.flyDownPressed?-9.0:p.position.y<.65?2.2:0;
+      p.speedMultiplier=cSpec.speedMultiplier;
+      const target=this.input.jumpPressed?cSpec.verticalSpeed:this.input.flyDownPressed?-cSpec.verticalSpeed:p.position.y<.65?2.2:0;
       p.velocity.y+=(target-p.velocity.y)*.12+32*step;p.grounded=false;
-    }else this.energy=999;
+    }else{
+      this.energy=999;
+      p.speedMultiplier=1.0;
+    }
     p.step(step,this.input,this.yaw,this.map.shapes,'checkpoint',this.events);
     if(this.shiftLock&&!p.isClimbing)p.facingYaw=this.yaw;
     if(p.position.y>325){p.position.y=325;p.velocity.y=0;}

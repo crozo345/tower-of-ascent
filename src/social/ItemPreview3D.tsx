@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import type { Item } from './protocol';
+import { isCarpetItem, type Item } from './protocol';
 import { release, toolModel } from './models';
 
 /**
@@ -71,8 +71,8 @@ export const ItemPreview3D = React.memo(function ItemPreview3D({
     model.position.sub(center.multiplyScalar(scale));
     pivot.add(model);
 
-    let yaw = item === 'carpet' ? -0.55 : item === 'hook' || item === 'taser' ? -0.6 : 0.35;
-    let pitch = item === 'carpet' ? 0.38 : 0.14;
+    let yaw = isCarpetItem(item) ? -0.55 : item === 'hook' || item === 'taser' ? -0.6 : 0.35;
+    let pitch = isCarpetItem(item) ? 0.38 : 0.14;
     let dragging = false;
     let lastX = 0;
     let lastY = 0;

@@ -59,6 +59,7 @@ export class PlayerController {
   public isSprinting = false;
   public isClimbing = false;
   public climbSpeed = 0;
+  public speedMultiplier = 1.0;
   public devFlyMode = false;
   public usedDevFly = false;
   public groundCollider: Collider | null = null;
@@ -407,7 +408,10 @@ export class PlayerController {
         this.isSprinting = input.sprint && clampedMag > 0.2;
         const zoneSpeedMult = this.electricSurgeTimer > 0 ? 1.14 : 1.0;
         const targetSpeed =
-          (this.isSprinting ? SPRINT_SPEED : WALK_SPEED) * zoneSpeedMult * clampedMag;
+          (this.isSprinting ? SPRINT_SPEED : WALK_SPEED) *
+          zoneSpeedMult *
+          this.speedMultiplier *
+          clampedMag;
 
         const accel = this.grounded ? GROUND_ACCEL : AIR_ACCEL;
         const targetVx = _wishDir.x * targetSpeed;

@@ -18,17 +18,17 @@ it('persists unique pickups, only charges for new owned items in range and enfor
   r.message({type:'buy',item:'hook'},[]);expect(db.account(r.id).coins).toBe(50);
   r.player.position.set(12,0,-3);r.message({type:'buy',item:'hook'},[]);
   expect(db.account(db.identify(guest.token)!.id)).toMatchObject({coins:0,owned:['hook']});
-  expect(db.buy(r.id,'carpet')).toBe(false);db.collect(r.id,'extra-test');
+  expect(db.buy(r.id,'carpet_rainbow')).toBe(false);db.collect(r.id,'extra-test');
   expect(db.buy(r.id,'hook')).toBe(false);expect(db.account(r.id)).toMatchObject({coins:1,owned:['hook']});db.db.close();
 });
 
 it('server tools: fixed anchor, release, timed flight, protected spawn, arena hit and recovery',()=>{
   const db=new Economy(':memory:');const [a,b]=['a','b'].map(n=>new Runner(db.identify()!.id,n,'boy',db,()=>{}));
   const use=()=>{a.lastUse=0;a.message({type:'use',item:a.equipped},[a,b])};
-  for(let i=0;i<325;i++)db.collect(a.id,'fixture:'+i);
-  for(const item of ['hook','carpet','slap'] as const)expect(db.buy(a.id,item)).toBe(true);
+  for(let i=0;i<400;i++)db.collect(a.id,'fixture:'+i);
+  for(const item of ['hook','carpet_rainbow','slap'] as const)expect(db.buy(a.id,item)).toBe(true);
   a.message({type:'equip',item:'hook'},[]);use();expect(a.anchor).not.toBeNull();a.tick(0);expect(a.player.velocity.z).toBeLessThan(-10);use();expect(a.anchor).toBeNull();
-  a.cooldown=0;a.message({type:'equip',item:'carpet'},[]);use();a.input.jumpPressed=true;
+  a.cooldown=0;a.message({type:'equip',item:'carpet_rainbow'},[]);use();a.input.jumpPressed=true;
   for(let i=0;i<100;i++)a.tick(i/120);expect(a.player.position.y).toBeGreaterThan(3);
   for(let i=100;i<980;i++){
     if(i%5===0)a.message({type:'input',jump:true},[]);
@@ -52,8 +52,68 @@ it('server tools: fixed anchor, release, timed flight, protected spawn, arena hi
 it('credits the local playtest once and preserves purchases across visits',()=>{
   const db=new Economy(':memory:');const {id}=db.identify()!;
   expect(db.grantPlaytest(id)).toBe(true);
-  for(const item of ['hook','slap','carpet'] as const)expect(db.buy(id,item)).toBe(true);
-  expect(db.grantPlaytest(id)).toBe(false);expect(db.account(id).coins).toBe(175);db.db.close();
+  for(const item of ['hook','slap','carpet_rainbow'] as const)expect(db.buy(id,item)).toBe(true);
+  expect(db.grantPlaytest(id)).toBe(false);expect(db.account(id).coins).toBe(125);db.db.close();
+});
+
+it('Flying Carpets: Golden Carpet is Tower Summit reward ONLY (not buyable), unlocks once, and Rainbow Trail Carpet flies measurably faster',()=>{
+  const db=new Economy(':memory:');
+  const guest=db.identify()!;
+  const msgs:Record<string,unknown>[]=[];
+  const r=new Runner(guest.id,'Pilot','boy',db,(m)=>msgs.push(m as Record<string,unknown>));
+  for(let i=0;i<400;i++)db.collect(r.id,'c:'+i);
+
+  // 1. Golden Carpet CANNOT be bought at the Lobby Carpet Stall
+  r.player.position.set(13,0,3);
+  r.message({type:'buy',item:'carpet'},[]);
+  expect(db.account(r.id).owned).not.toContain('carpet');
+  expect(msgs.some(m=>m.type==='note'&&m.message==='declined')).toBe(true);
+
+  // 2. Merely getting near the top (Y=310) does NOT unlock Golden Carpet
+  r.message({type:'state',p:[0,310,10],v:[0,0,0],yaw:0,ground:true,climbing:false,flying:false,floor:10,cp:10,falls:0,paused:false},[]);
+  r.tick(0.1);
+  expect(db.account(r.id).owned).not.toContain('carpet');
+
+  // 3. Confirmed Tower Summit completion unlocks Golden Carpet & emits carpetUnlock ONCE
+  r.message({type:'state',p:[0,319.5,10.2],v:[0,0,0],yaw:0,ground:true,climbing:false,flying:false,floor:10,cp:10,falls:0,paused:false},[]);
+  r.tick(0.2);
+  expect(db.account(r.id).owned).toContain('carpet');
+  const firstUnlocks=msgs.filter(m=>m.type==='carpetUnlock'&&m.item==='carpet');
+  expect(firstUnlocks.length).toBe(1);
+
+  // 4. Subsequent Tower completion does NOT repeat the Golden Carpet unlock modal
+  r.message({type:'state',p:[0,319.5,10.2],v:[0,0,0],yaw:0,ground:true,climbing:false,flying:false,floor:10,cp:10,falls:0,paused:false},[]);
+  r.tick(0.3);
+  expect(msgs.filter(m=>m.type==='carpetUnlock').length).toBe(1);
+
+  // 5. Golden Carpet persists across reconnect/reload
+  expect(db.account(db.identify(guest.token)!.id).owned).toContain('carpet');
+
+  // 6. Buy Rainbow Trail Carpet at Lobby Carpet Stall (250 coins)
+  r.player.position.set(13,0,3);
+  r.message({type:'buy',item:'carpet_rainbow'},[]);
+  expect(db.account(r.id).owned).toContain('carpet_rainbow');
+  expect(db.account(r.id).coins).toBe(150);
+
+  // 7. Verify Rainbow Trail Carpet actually flies faster than Golden Carpet using unified flight physics
+  const testFlightClimb=(carpetItem:'carpet'|'carpet_rainbow')=>{
+    const fRunner=new Runner(r.id,'Pilot','boy',db,()=>{},true);
+    fRunner.player.position.set(0,1,2);
+    fRunner.message({type:'equip',item:carpetItem},[]);
+    fRunner.lastUse=0;
+    fRunner.message({type:'use',item:carpetItem},[]);
+    fRunner.input.jumpPressed=true;
+    fRunner.input.moveZ=1;
+    for(let i=0;i<90;i++)fRunner.tick(i/120);
+    return { y: fRunner.player.position.y, speedMult: fRunner.player.speedMultiplier };
+  };
+  const goldenRes=testFlightClimb('carpet');
+  const rainbowRes=testFlightClimb('carpet_rainbow');
+  expect(goldenRes.speedMult).toBe(1.0);
+  expect(rainbowRes.speedMult).toBeGreaterThan(1.2);
+  expect(rainbowRes.y).toBeGreaterThan(goldenRes.y + 0.8);
+
+  db.db.close();
 });
 
 it('two separate websocket clients observe each other moving, jumping and leaving',async()=>{

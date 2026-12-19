@@ -23,8 +23,11 @@ import {
 import {
   items,
   slapItems,
+  carpetItems,
   prices,
   isSlapItem,
+  isCarpetItem,
+  CARPET_SPECS,
   SLAP_SPECS,
   arena,
   atGate,
@@ -37,7 +40,9 @@ import type { World, View } from './World';
 import { getItemThumbnails } from './itemThumbnails';
 import { ItemPreview3D } from './ItemPreview3D';
 import { ProgressionPanel } from './ProgressionPanel';
+import { CarpetUnlockModal } from '../components/CarpetUnlockModal';
 import { ACHIEVEMENT_MAP } from './progression';
+import { markGoldenCarpetUnlockedLocally } from '../storage/persistence';
 import './social.css';
 
 const ENGLISH_NAME_RE = /^[A-Za-z][A-Za-z0-9_-]{2,15}$/;
@@ -56,7 +61,8 @@ const ITEM_META: Record<
   slap_rainbow: { category: 'slap', rarity: 'legendary', accent: '#d946ef' },
   taser: { category: 'special', rarity: 'rare', accent: '#38bdf8' },
   hook: { category: 'movement', rarity: 'common', accent: '#60a5fa' },
-  carpet: { category: 'movement', rarity: 'legendary', accent: '#a855f7' },
+  carpet: { category: 'movement', rarity: 'epic', accent: '#facc15' },
+  carpet_rainbow: { category: 'movement', rarity: 'legendary', accent: '#c084fc' },
 };
 
 const RARITY_COLOR: Record<Rarity, string> = {
@@ -103,6 +109,7 @@ const icons: Record<Item, typeof Anchor> = {
   slap_heavy: Shield,
   slap_rainbow: Sparkles,
   carpet: Wind,
+  carpet_rainbow: Sparkles,
   taser: Zap,
 };
 
@@ -146,6 +153,18 @@ export const SocialPanel = React.memo(function SocialPanel({
   const [invCategory, setInvCategory] = useState<InvCategory>('all');
   const [selectedItem, setSelectedItem] = useState<Item>('slap');
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const [dismissedCarpetStamp, setDismissedCarpetStamp] = useState(0);
+
+  const showCarpetUnlockModal = Boolean(
+    state.carpetUnlock && state.carpetUnlock.stamp > dismissedCarpetStamp
+  );
+
+  // Sync local Golden Carpet flag when server unlocks it
+  useEffect(() => {
+    if (state.carpetUnlock) {
+      markGoldenCarpetUnlockedLocally();
+    }
+  }, [state.carpetUnlock]);
 
   const me = f?.players.find((p) => p.id === f.id);
   const active = me?.equipped;
@@ -155,9 +174,9 @@ export const SocialPanel = React.memo(function SocialPanel({
     [account?.owned]
   );
 
-  // Lazily generate real 3D PNG thumbnails ONCE when user opens Inventory or owns items
+  // Lazily generate real 3D PNG thumbnails ONCE when user opens Inventory or Shop or owns items
   useEffect(() => {
-    if (panel === 'bag' || panel === 'slap' || ownedList.length > 0) {
+    if (panel === 'bag' || panel === 'slap' || panel === 'carpet' || ownedList.length > 0) {
       if (Object.keys(thumbs).length < items.length) {
         setThumbs(getItemThumbnails());
       }
@@ -181,7 +200,8 @@ export const SocialPanel = React.memo(function SocialPanel({
         slap_fire: 'كف ناري',
         slap_heavy: 'كف عملاق ثقيل',
         slap_rainbow: 'كف قوس قزح',
-        carpet: 'السجادة الطائرة',
+        carpet: 'السجادة الذهبية',
+        carpet_rainbow: 'سجادة قوس قزح',
         taser: 'الصاعق الكهربائي',
       }
     : {
@@ -191,7 +211,8 @@ export const SocialPanel = React.memo(function SocialPanel({
         slap_fire: 'Fire Slap',
         slap_heavy: 'Heavy Slap',
         slap_rainbow: 'Rainbow Slap',
-        carpet: 'Flying Carpet',
+        carpet: 'Golden Carpet',
+        carpet_rainbow: 'Rainbow Trail Carpet',
         taser: 'Electric Taser',
       };
 
@@ -203,7 +224,8 @@ export const SocialPanel = React.memo(function SocialPanel({
         slap_fire: 'صفعة نارية تقذف الخصم عاليًا بشرارات اللهب.',
         slap_heavy: 'قفاز عملاق بدفع هائل وتجميد راجدول ٢.٦ث.',
         slap_rainbow: 'صفعة قوس قزح تقذف الخصم لأعلى مع انفجار ألوان.',
-        carpet: 'Space ↑ · C ↓ · E هبوط. طيران غير محدود!',
+        carpet: 'مكافأة إكمال البرج! Space ↑ · C ↓ · E هبوط. سرعة ١.٠x.',
+        carpet_rainbow: 'سجادة بنفسجية وذهبية بأثر قوس قزح حصري وسرعة طيران أسرع (١.٢٤x)!',
         taser: 'صوّب + E أو المس اللاعب للتجميد (٢.٥ث).',
       }
     : {
@@ -213,7 +235,8 @@ export const SocialPanel = React.memo(function SocialPanel({
         slap_fire: 'Blazing uppercut slap with fiery high launch & embers.',
         slap_heavy: 'Titan gauntlet: massive knockback & 2.6s heavy ragdoll.',
         slap_rainbow: 'Prismatic super-bounce slap with rainbow burst.',
-        carpet: 'Space ↑ · C ↓ · E land. Unlimited flight!',
+        carpet: 'Tower Summit Reward! Space ↑ · C ↓ · E land. 1.0x flight speed.',
+        carpet_rainbow: 'Royal purple & gold carpet with exclusive Rainbow Trail & 1.24x faster flight!',
         taser: 'Aim + E or tap player to freeze (2.5s).',
       };
 
@@ -390,6 +413,7 @@ export const SocialPanel = React.memo(function SocialPanel({
   const selEquipped = active === selectedItem;
   const selSpec = isSlapItem(selectedItem) ? SLAP_SPECS[selectedItem] : null;
   const unlockHint = (item: Item): string => {
+    if (item === 'carpet') return ar ? 'مكافأة حصرية · أكمل البرج لفتحها' : 'Reward · Complete the Tower to unlock';
     if (item === 'taser') return ar ? 'مجاني · باركور الطابق ٢–٣' : 'FREE · Floor 2–3 Sky Parkour';
     if (item === 'slap_fire') return ar ? 'مجاني من بركان النار أو متجر الكف' : 'FREE in Fire Volcano or Slap Shop';
     return ar ? `متاح في المتجر · ${prices[item as BuyableItem]} عملة` : `Shop Stall · ${prices[item as BuyableItem]} Coins`;
@@ -445,6 +469,10 @@ export const SocialPanel = React.memo(function SocialPanel({
             <button onClick={() => setPanel('bag')}>
               <Backpack size={18} />
               {ar ? 'حقيبة' : 'Bag'}
+            </button>
+            <button onClick={() => setPanel('carpet')} title={ar ? 'اختيار السجادة الطائرة' : 'Select Flying Carpet'}>
+              <Wind size={16} />
+              {ar ? 'السجاد' : 'Carpets'}
             </button>
             {onOpenCustomize && (
               <button onClick={onOpenCustomize} title={ar ? 'تخصيص ملابس الشخصية مجانًا' : 'Customize character outfit (Free)'}>
@@ -540,7 +568,7 @@ export const SocialPanel = React.memo(function SocialPanel({
               <button onClick={() => world.use()} disabled={!inUse && f.cooldown > 0}>
                 {inUse ? (ar ? 'إيقاف' : 'Release') : name[active]} ·{' '}
                 {!inUse && f.cooldown > 0 ? f.cooldown.toFixed(1) + 's' : 'E'}
-                {active === 'carpet' && ' · ∞'}
+                {isCarpetItem(active) && ' · ∞'}
               </button>
             </div>
           )}
@@ -688,18 +716,36 @@ export const SocialPanel = React.memo(function SocialPanel({
                             <strong>{prices.hook}</strong>
                           </div>
                         </>
-                      ) : (
+                      ) : isCarpetItem(selectedItem) ? (
                         <>
                           <div className="inv-stat-chip">
-                            <span>{ar ? 'الطاقة' : 'Duration'}</span>
-                            <strong>∞</strong>
+                            <span>{ar ? 'السرعة' : 'Speed'}</span>
+                            <strong>{CARPET_SPECS[selectedItem].speedMultiplier.toFixed(2)}x</strong>
                           </div>
                           <div className="inv-stat-chip">
-                            <span>{ar ? 'السعر' : 'Price'}</span>
-                            <strong>{prices.carpet}</strong>
+                            <span>{ar ? 'التأثير' : 'Effect'}</span>
+                            <strong>
+                              {CARPET_SPECS[selectedItem].hasRainbowTrail
+                                ? ar
+                                  ? 'أثر قوس قزح'
+                                  : 'Rainbow Trail'
+                                : ar
+                                  ? 'بريق ذهبي'
+                                  : 'Golden Shimmer'}
+                            </strong>
+                          </div>
+                          <div className="inv-stat-chip" style={{ gridColumn: '1 / -1' }}>
+                            <span>{ar ? 'الفتح' : 'Unlock'}</span>
+                            <strong>
+                              {selectedItem === 'carpet'
+                                ? ar
+                                  ? 'إكمال البرج'
+                                  : 'Tower Summit Reward'
+                                : `${prices.carpet_rainbow} ${ar ? 'عملة' : 'Coins'}`}
+                            </strong>
                           </div>
                         </>
-                      )}
+                      ) : null}
                     </div>
 
                     {selOwned ? (
@@ -827,7 +873,157 @@ export const SocialPanel = React.memo(function SocialPanel({
                       </button>
                     )}
 
-                    {shelf === 'slap' ? (
+                    {shelf === 'carpet' ? (
+                      <>
+                        <h2>{ar ? 'السجاد الطائر' : 'Flying Carpets'}</h2>
+                        <p>
+                          {ar
+                            ? 'اختر سجادتك المفضلة للطيران فوق البرج!'
+                            : 'Select or unlock your favorite Flying Carpet!'}
+                        </p>
+                        <div style={{ display: 'grid', gap: '9px', width: '100%' }}>
+                          {carpetItems.map((cKey) => {
+                            const spec = CARPET_SPECS[cKey];
+                            const Pic = icons[cKey];
+                            const owned = Boolean(account?.owned.includes(cKey));
+                            const isEq = active === cKey;
+                            const isBuyable = cKey === 'carpet_rainbow';
+                            const canBuy = isBuyable && (account?.coins ?? 0) >= prices.carpet_rainbow;
+                            const nearCarpetStall = f.near === 'carpet';
+                            return (
+                              <div
+                                key={cKey}
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: '56px 1fr auto',
+                                  alignItems: 'center',
+                                  gap: '10px',
+                                  background: isEq
+                                    ? 'linear-gradient(135deg, rgba(30, 64, 130, 0.88), rgba(18, 42, 92, 0.92))'
+                                    : 'rgba(15, 28, 56, 0.72)',
+                                  padding: '9px 11px',
+                                  borderRadius: '12px',
+                                  border: `1.5px solid ${isEq ? spec.accentHex : 'rgba(148, 163, 184, 0.28)'}`,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: 56,
+                                    height: 56,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: 'rgba(10, 20, 44, 0.78)',
+                                    borderRadius: 10,
+                                    border: `1px solid ${spec.accentHex}55`,
+                                  }}
+                                >
+                                  {thumbs[cKey] ? (
+                                    <img
+                                      src={thumbs[cKey]}
+                                      alt={name[cKey]}
+                                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                                    />
+                                  ) : (
+                                    <Pic size={24} style={{ color: spec.accentHex }} />
+                                  )}
+                                </div>
+                                <div style={{ textAlign: ar ? 'right' : 'left', display: 'grid', gap: '3px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                    <strong style={{ fontSize: '0.94rem', color: '#ffffff' }}>{name[cKey]}</strong>
+                                    <span
+                                      style={{
+                                        fontSize: '0.68rem',
+                                        fontWeight: 800,
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        background: owned ? 'rgba(52, 211, 153, 0.2)' : 'rgba(148, 163, 184, 0.18)',
+                                        color: owned ? '#34d399' : '#cbd5e1',
+                                        border: `1px solid ${owned ? 'rgba(52,211,153,0.45)' : 'rgba(148,163,184,0.3)'}`,
+                                      }}
+                                    >
+                                      {owned ? (ar ? 'مملوكة' : 'Owned') : ar ? 'مقفلة' : 'Locked'}
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: '0.74rem', color: '#bae6fd', fontWeight: 700 }}>
+                                    {ar ? 'السرعة:' : 'Speed:'} {spec.speedMultiplier.toFixed(2)}x ·{' '}
+                                    {spec.hasRainbowTrail
+                                      ? ar
+                                        ? 'أثر قوس قزح حصري'
+                                        : 'Exclusive Rainbow Trail'
+                                      : ar
+                                        ? 'بريق ذهبي'
+                                        : 'Golden Shimmer'}
+                                  </div>
+                                  <div style={{ fontSize: '0.71rem', opacity: 0.8 }}>
+                                    {cKey === 'carpet'
+                                      ? ar
+                                        ? 'تُفتح مجانًا عند إكمال البرج والوصول للقمة'
+                                        : 'Unlocked free upon completing the Tower'
+                                      : ar
+                                        ? 'متوفرة في متجر اللوبي بالعملات'
+                                        : 'Exclusive Lobby Shop Carpet'}
+                                  </div>
+                                </div>
+                                <div>
+                                  {owned ? (
+                                    <button
+                                      className={isEq ? 'btn-primary' : 'btn-secondary'}
+                                      style={{ padding: '7px 12px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+                                      onClick={() => {
+                                        equipItem(cKey);
+                                        close();
+                                      }}
+                                    >
+                                      {isEq ? (ar ? 'إلغاء' : 'Unequip') : ar ? 'تجهيز' : 'Equip'}
+                                    </button>
+                                  ) : isBuyable ? (
+                                    <button
+                                      className="btn-primary"
+                                      style={{ padding: '7px 12px', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+                                      disabled={!canBuy || !nearCarpetStall}
+                                      title={
+                                        !nearCarpetStall
+                                          ? ar
+                                            ? 'اقترب من متجر السجاد في اللوبي للشراء'
+                                            : 'Stand at the Lobby Carpet Shop stall to buy'
+                                          : undefined
+                                      }
+                                      onClick={() => {
+                                        world.blocked = false;
+                                        world.send({ type: 'input', paused: false });
+                                        world.send({ type: 'buy', item: 'carpet_rainbow' });
+                                        close();
+                                      }}
+                                    >
+                                      {ar ? 'شراء' : 'Buy'} · {prices.carpet_rainbow}
+                                    </button>
+                                  ) : (
+                                    <span
+                                      style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        fontSize: '0.72rem',
+                                        fontWeight: 800,
+                                        color: '#fde047',
+                                        padding: '6px 9px',
+                                        borderRadius: '8px',
+                                        background: 'rgba(250, 204, 21, 0.14)',
+                                        border: '1px solid rgba(250, 204, 21, 0.35)',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      <Lock size={12} /> {ar ? 'أكمل البرج' : 'Win Tower'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    ) : shelf === 'slap' ? (
                       <>
                         <h2>{ar ? 'مجموعة قفازات الكف' : 'Slap Glove Arsenal'}</h2>
                         <p>{ar ? 'تعمل داخل ساحة الكف المخصصة فقط!' : 'Usable inside the dedicated Slap Zone!'}</p>
@@ -897,7 +1093,7 @@ export const SocialPanel = React.memo(function SocialPanel({
                         ) : (
                           <button
                             className="btn-primary"
-                            disabled={(account?.coins ?? 0) < prices[shelf]}
+                            disabled={(account?.coins ?? 0) < prices[shelf as BuyableItem]}
                             onClick={() => {
                               if (!confirm) return setConfirm(true);
                               world.blocked = false;
@@ -906,7 +1102,7 @@ export const SocialPanel = React.memo(function SocialPanel({
                               close();
                             }}
                           >
-                            {confirm ? (ar ? 'تأكيد' : 'Confirm') : ar ? 'شراء' : 'Buy'} · {prices[shelf]}
+                            {confirm ? (ar ? 'تأكيد' : 'Confirm') : ar ? 'شراء' : 'Buy'} · {prices[shelf as BuyableItem]}
                           </button>
                         )}
                       </>
@@ -915,6 +1111,13 @@ export const SocialPanel = React.memo(function SocialPanel({
                 )}
               </div>
             </div>
+          )}
+
+          {showCarpetUnlockModal && state.carpetUnlock && (
+            <CarpetUnlockModal
+              ar={ar}
+              onContinue={() => setDismissedCarpetStamp(state.carpetUnlock!.stamp)}
+            />
           )}
 
           {celebrate && (

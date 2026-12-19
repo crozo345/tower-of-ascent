@@ -18,12 +18,15 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type {
+  CharacterId,
   GameMode,
   HudSnapshot,
   Language,
   ToastNotice,
 } from '../types/game';
-import { FLOOR_METAS, TOTAL_FLOORS } from '../game/constants';
+import { FLOOR_METAS, TOTAL_FLOORS, VICTORY_Y } from '../game/constants';
+import { runnerPortraits } from '../game/CharacterMesh';
+import type { Avatar } from '../social/protocol';
 import { formatTimeMs } from '../storage/persistence';
 import { t } from '../i18n/translations';
 
@@ -37,6 +40,10 @@ interface HUDProps {
   toast: ToastNotice | null;
   showTouchControls: boolean;
   musicEnabled?: boolean;
+  avatars?: Avatar[];
+  localPlayerId?: string;
+  localCharacterId?: CharacterId;
+  localAccentColor?: string;
   onPause: () => void;
   onRespawn: () => void;
   onResetCamera: () => void;
@@ -55,6 +62,10 @@ export const HUD: React.FC<HUDProps> = React.memo(({
   toast,
   showTouchControls,
   musicEnabled = true,
+  avatars,
+  localPlayerId,
+  localCharacterId = 'boy',
+  localAccentColor = '#facc15',
   onPause,
   onRespawn,
   onResetCamera,
@@ -305,7 +316,7 @@ export const HUD: React.FC<HUDProps> = React.memo(({
         </div>
       )}
 
-      {/* Vertical Tower Altitude Bar */}
+      {/* Vertical Tower Altitude Bar with Live Players & Bots Avatars */}
       <div className="tower-progress-rail" aria-label="Tower Progress">
         <div className="tower-progress-summit"><Trophy size={17}/></div>
         <div className="tower-progress-segments">
@@ -319,12 +330,90 @@ export const HUD: React.FC<HUDProps> = React.memo(({
               title={`${t(language, 'floorLabel')} ${fm.index}`}
             />
           ))}
-          <div
-            className="tower-player-marker"
-            style={{
-              bottom: `${Math.min(100, Math.max(0, hud.altitudeProgress * 100))}%`,
-            }}
-          />
+
+          {/* Other Players & Bots Live Position Avatars */}
+          {(() => {
+            if (!avatars || avatars.length === 0) return null;
+            const others = avatars
+              .filter((a) => a.id !== localPlayerId)
+              .map((a) => {
+                const inSlap = a.p[0] < -30;
+                const inVolcano = a.p[0] > 30;
+                const pct = inSlap || inVolcano ? 0 : Math.min(100, Math.max(0, (a.p[1] / VICTORY_Y) * 100));
+                const accent =
+                  a.outfit?.jacketStyle && a.outfit.jacketStyle !== 'none'
+                    ? a.outfit.jacketColor
+                    : a.outfit?.tshirtColor ?? (a.skin === 'girl' ? '#f472b6' : '#38bdf8');
+                const floorNum = inSlap || inVolcano ? 0 : Math.min(TOTAL_FLOORS, Math.max(0, Math.floor((a.p[1] + 0.5) / 32) + (a.p[1] >= 1.2 ? 1 : 0)));
+                return { a, pct, inSlap, inVolcano, accent, floorNum };
+              })
+              .sort((x, y) => x.pct - y.pct);
+
+            // Stagger overlapping avatars at similar heights horizontally so every player/bot is clearly visible
+            const colCounts = new Map<number, number>();
+            return others.map(({ a, pct, inSlap, inVolcano, accent, floorNum }) => {
+              const bucket = Math.round(pct / 7);
+              const col = colCounts.get(bucket) ?? 0;
+              colCounts.set(bucket, col + 1);
+              const cappedCol = Math.min(col, 3);
+              const portrait = runnerPortraits[a.skin];
+              const locLabel = inSlap
+                ? language === 'ar'
+                  ? 'ساحة الكف'
+                  : 'Slap Zone'
+                : inVolcano
+                  ? language === 'ar'
+                    ? 'بركان النار'
+                    : 'Volcano'
+                  : floorNum > 0
+                    ? `${t(language, 'floorLabel')} ${floorNum}`
+                    : t(language, 'lobbyLabel');
+              return (
+                <div
+                  key={a.id}
+                  className={`tower-other-avatar ${inSlap ? 'zone-slap' : inVolcano ? 'zone-fire' : ''}`}
+                  style={{
+                    bottom: `${pct}%`,
+                    right: `${20 + cappedCol * 15}px`,
+                    borderColor: accent,
+                    zIndex: 6 + cappedCol,
+                  }}
+                  title={`${a.name} · ${locLabel}`}
+                >
+                  {portrait ? (
+                    <img src={portrait} alt={a.name} />
+                  ) : (
+                    <span>{a.name.slice(0, 2).toUpperCase()}</span>
+                  )}
+                  {a.flying && <i className="tower-avatar-badge">✦</i>}
+                </div>
+              );
+            });
+          })()}
+
+          {/* Local Player Highlighted Avatar Marker ("YOU") */}
+          {(() => {
+            const selfPct = Math.min(100, Math.max(0, hud.altitudeProgress * 100));
+            const selfPortrait = runnerPortraits[localCharacterId];
+            return (
+              <div
+                className="tower-player-marker tower-self-marker"
+                style={{ bottom: `${selfPct}%` }}
+                title={language === 'ar' ? `أنت · ${Math.round(selfPct)}%` : `You · ${Math.round(selfPct)}%`}
+              >
+                <span className="tower-self-pill" style={{ borderColor: localAccentColor }}>
+                  <span className="tower-self-tag">{language === 'ar' ? 'أنت' : 'YOU'}</span>
+                  <span className="tower-self-face">
+                    {selfPortrait ? (
+                      <img src={selfPortrait} alt="You" />
+                    ) : (
+                      <span>★</span>
+                    )}
+                  </span>
+                </span>
+              </div>
+            );
+          })()}
         </div>
         <div className="tower-progress-pct">
           {Math.round(hud.altitudeProgress * 100)}%

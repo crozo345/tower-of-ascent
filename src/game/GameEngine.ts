@@ -31,6 +31,8 @@ import {
 import {World,type View} from '../social/World';
 import type {JoinRequest} from '../social/protocol';
 
+const MENU_SPARK_COLORS = ['#ff1e56', '#a855f7', '#38bdf8', '#fbbf24'] as const;
+
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (
@@ -175,7 +177,10 @@ export class GameEngine {
   private readonly _scratchMenuBurst = new THREE.Vector3();
   private readonly _scratchCelebratePos = new THREE.Vector3();
   private readonly _scratchVictoryCam = new THREE.Vector3();
+  private readonly _scratchVictoryBurst = new THREE.Vector3();
   private readonly _scratchFireworkPos = new THREE.Vector3();
+  private readonly isMobileDevice: boolean;
+  private appliedResScale = 1.0;
   private fpsSamples = 0;
   private fpsTimer = 0;
   private currentFps = 60;
@@ -205,15 +210,23 @@ export class GameEngine {
     this.walletCoins = loadWallet().totalCoins;
 
     // 1. Renderer
+    const isLikelyMobile =
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent ?? '') ||
+      (('ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0) && window.innerWidth < 1024);
+    this.isMobileDevice = isLikelyMobile;
     this.renderer = new THREE.WebGLRenderer({
-      antialias: initialSettings.quality !== 'ultra-low',
+      antialias: initialSettings.quality !== 'ultra-low' && !isLikelyMobile,
       powerPreference: 'high-performance',
       alpha: false,
+      stencil: false,
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = initialSettings.quality !== 'ultra-low';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type =
+      isLikelyMobile || initialSettings.quality !== 'high'
+        ? THREE.PCFShadowMap
+        : THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -350,21 +363,32 @@ export class GameEngine {
     this.perfGovernor.configure(next.quality, next.autoOptimize);
 
     const dpr = window.devicePixelRatio || 1;
+    const spec = getQualityProfileSpec(next.quality);
+    const resScale = next.autoOptimize ? this.perfGovernor.adaptiveResolutionScale : 1.0;
+    const targetPixelRatio = Math.max(0.75, Math.min(spec.maxPixelRatio, dpr) * resScale);
+    const pixelRatioChanged = Math.abs(targetPixelRatio - this.appliedPixelRatio) > 0.015;
+    if (pixelRatioChanged) {
+      this.appliedPixelRatio = targetPixelRatio;
+      this.appliedResScale = resScale;
+      this.renderer.setPixelRatio(targetPixelRatio);
+    }
     if (next.quality !== this.appliedQuality) {
       this.appliedQuality = next.quality;
-      const spec = getQualityProfileSpec(next.quality);
-      const targetPixelRatio = Math.min(spec.maxPixelRatio, dpr);
-      const pixelRatioChanged = Math.abs(targetPixelRatio - this.appliedPixelRatio) > 0.005;
-      if (pixelRatioChanged) {
-        this.appliedPixelRatio = targetPixelRatio;
-        this.renderer.setPixelRatio(targetPixelRatio);
+      const desiredShadowType =
+        this.isMobileDevice || next.quality !== 'high'
+          ? THREE.PCFShadowMap
+          : THREE.PCFSoftShadowMap;
+      if (this.renderer.shadowMap.type !== desiredShadowType) {
+        this.renderer.shadowMap.type = desiredShadowType;
       }
 
       if (this.renderer.shadowMap.enabled !== spec.shadowsEnabled) {
         this.renderer.shadowMap.enabled = spec.shadowsEnabled;
         this.sunLight.castShadow = spec.shadowsEnabled;
       }
-      this.shadowUpdateStride = spec.shadowUpdateStride;
+      this.shadowUpdateStride = this.isMobileDevice
+        ? Math.max(spec.shadowUpdateStride, 4)
+        : spec.shadowUpdateStride;
       if (spec.shadowsEnabled) {
         this.renderer.shadowMap.autoUpdate = false;
         this.renderer.shadowMap.needsUpdate = true;
@@ -393,9 +417,9 @@ export class GameEngine {
         decorativeLevel: spec.decorativeLevel,
         podiumAnimIntervalSec: spec.podiumAnimIntervalSec,
       });
-      if (pixelRatioChanged) {
-        this.handleResize();
-      }
+    }
+    if (pixelRatioChanged) {
+      this.handleResize();
     }
 
     this.audio.configure(
@@ -698,7 +722,7 @@ export class GameEngine {
       this.input.exitPointerLock();
       this.audio.setMusicState('victory');
       this.audio.playVictory();
-      this.particles.emitVictory(new THREE.Vector3(0, VICTORY_Y + 3.2, 9.6));
+      this.particles.emitVictory(this._scratchVictoryBurst.set(0, VICTORY_Y + 3.2, 9.6));
       this.particles.emitBurst(pos, '#fde047', 24, 6.0, 5.2, 0.9, 1.35, 9.0);
       this.setPhase('victory');
       this.callbacks.onVictory({
@@ -719,7 +743,7 @@ export class GameEngine {
 
   private loop = (now: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
-    if (this.webglLost) return;
+    if (this.webglLost || document.hidden) return;
 
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
@@ -733,7 +757,7 @@ export class GameEngine {
       this.fpsTimer = 0;
     }
 
-    // Intelligent Real-Time FPS Governor: auto-optimizes graphics down to Ultra-Low if user lags!
+    // Intelligent Real-Time FPS Governor: auto-optimizes quality & bounded dynamic resolution!
     const perfAdj = this.perfGovernor.sample(rawDt, this.phase === 'playing');
     if (perfAdj && perfAdj.next !== this.settings.quality) {
       this.applySettings({ ...this.settings, quality: perfAdj.next });
@@ -742,6 +766,18 @@ export class GameEngine {
         perfAdj.reason,
         perfAdj.measuredFps
       );
+    } else if (
+      this.settings.autoOptimize &&
+      Math.abs(this.perfGovernor.adaptiveResolutionScale - this.appliedResScale) >= 0.04
+    ) {
+      // Smoothly apply bounded dynamic resolution scaling (0.85..1.0) without touching models/lighting!
+      const spec = getQualityProfileSpec(this.settings.quality);
+      const dpr = window.devicePixelRatio || 1;
+      const nextRes = this.perfGovernor.adaptiveResolutionScale;
+      this.appliedResScale = nextRes;
+      this.appliedPixelRatio = Math.max(0.75, Math.min(spec.maxPixelRatio, dpr) * nextRes);
+      this.renderer.setPixelRatio(this.appliedPixelRatio);
+      this.handleResize();
     }
 
     if (this.phase === 'menu') {
@@ -794,11 +830,10 @@ export class GameEngine {
           const a = Math.random() * Math.PI * 2;
           const r = 24 + Math.random() * 18;
           const py = 20 + Math.random() * (VICTORY_Y - 20);
-          const colors = ['#ff1e56', '#a855f7', '#38bdf8', '#fbbf24'];
           this._scratchMenuBurst.set(Math.cos(a) * r, py, Math.sin(a) * r);
           this.particles.emitBurst(
             this._scratchMenuBurst,
-            colors[Math.floor(Math.random() * colors.length)],
+            MENU_SPARK_COLORS[Math.floor(Math.random() * MENU_SPARK_COLORS.length)],
             3,
             2.4,
             2.8,
@@ -976,7 +1011,7 @@ export class GameEngine {
         localRagdoll
       );
 
-      this.world?.draw(dt,this.character);
+      this.world?.draw(dt,this.character,this.camera);
       const py = this.player.position.y;
       const snappedPy = Math.round(py / 1.5) * 1.5;
       const lightX = this.player.position.x < -30 ? -62 : 0;
@@ -1140,6 +1175,8 @@ export class GameEngine {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.input.detach();
     this.audio.dispose();
+    this.sunLight.shadow.map?.dispose();
+    this.cachedEnvironment?.dispose();
     this.particles.dispose();
     this.character.dispose();
     this.tower.dispose();

@@ -20,6 +20,7 @@ import {
   loadPlayerNickname,
   loadSettings,
   loadWallet,
+  markGoldenCarpetUnlockedLocally,
   saveOnboardingState,
   saveOutfit,
   savePlayerNickname,
@@ -43,6 +44,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { StatsModal } from './components/StatsModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { VictoryModal } from './components/VictoryModal';
+import { CarpetUnlockModal } from './components/CarpetUnlockModal';
 import { MobileLandscapeOverlay } from './components/MobileLandscapeOverlay';
 import { CharacterCustomizeModal } from './components/CharacterCustomizeModal';
 import { AccountModal } from './components/AccountModal';
@@ -163,6 +165,7 @@ export const App: React.FC = () => {
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => loadAuthSession());
   const [onboarding, setOnboarding] = useState<OnboardingState>(() => loadOnboardingState());
   const [victoryStats, setVictoryStats] = useState<RunStats | null>(null);
+  const [showSoloCarpetUnlock, setShowSoloCarpetUnlock] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
     loadLeaderboard()
   );
@@ -425,6 +428,9 @@ export const App: React.FC = () => {
             const remainingDelay = Math.max(0, 900 - (performance.now() - victoryTriggeredAt));
             window.setTimeout(() => {
               if (cancelled) return;
+              if (!stats.usedDevFly && markGoldenCarpetUnlockedLocally()) {
+                setShowSoloCarpetUnlock(true);
+              }
               setVictoryStats({
                 ...stats,
                 isNewBest: res.isNewBest,
@@ -948,6 +954,14 @@ export const App: React.FC = () => {
             toast={toast}
             showTouchControls={showTouchControls}
             musicEnabled={settings.musicEnabled}
+            avatars={social?.frame?.players}
+            localPlayerId={social?.frame?.id}
+            localCharacterId={settings.characterId}
+            localAccentColor={
+              settings.outfit?.jacketStyle && settings.outfit.jacketStyle !== 'none'
+                ? settings.outfit.jacketColor
+                : settings.outfit?.tshirtColor ?? '#facc15'
+            }
             onPause={handlePause}
             onRespawn={handleRespawn}
             onResetCamera={handleResetCamera}
@@ -1006,6 +1020,14 @@ export const App: React.FC = () => {
           language={settings.language}
           onPlayAgain={handleRestart}
           onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {/* First-Time Golden Carpet Unlock Celebration (Solo Mode) */}
+      {showSoloCarpetUnlock && (
+        <CarpetUnlockModal
+          ar={settings.language === 'ar'}
+          onContinue={() => setShowSoloCarpetUnlock(false)}
         />
       )}
 

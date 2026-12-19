@@ -154,4 +154,25 @@ describe('Smart PerformanceGovernor', () => {
     expect(low.podiumAnimIntervalSec).toBe(0);
     expect(ultra.podiumAnimIntervalSec).toBe(0);
   });
+
+  it('gently scales render resolution within [0.85..1.00] under load and recovers when FPS stabilizes', () => {
+    const gov = new PerformanceGovernor('low', true);
+    feedSeconds(gov, 4, 60); // clear warmup
+    feedSeconds(gov, 10, 40); // sustained mild load -> trims resolutionScale gently, stays >= 0.85
+    const lowered = gov.adaptiveResolutionScale;
+    expect(lowered).toBeLessThan(1.0);
+    expect(lowered).toBeGreaterThanOrEqual(0.85);
+
+    feedSeconds(gov, 14, 60); // smooth 60 FPS -> recovers resolutionScale back toward 1.0
+    expect(gov.adaptiveResolutionScale).toBeGreaterThan(lowered);
+    expect(gov.adaptiveResolutionScale).toBeLessThanOrEqual(1.0);
+  });
+
+  it('respects steady 30Hz mobile battery-saver lock without thrashing down to ultra-low', () => {
+    const gov = new PerformanceGovernor('low', true);
+    feedSeconds(gov, 4, 30); // clear warmup
+    const adj = feedSeconds(gov, 6, 30); // rock-solid 30 FPS (33.3ms)
+    expect(adj).toBeNull();
+    expect(gov.currentQuality).toBe('low');
+  });
 });
