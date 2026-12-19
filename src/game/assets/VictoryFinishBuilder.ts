@@ -311,7 +311,7 @@ export function buildVictoryFinishArea(
   disposableMats.push(cyanSlotMat);
 
   // =========================================================================
-  // 1. SANCTUARY ARCHITECTURAL WALL & ROYAL BLUE PERIMETER CURB
+  // 1. SANCTUARY ARCHITECTURAL WALL (WITH OPEN EAST & WEST PANORAMIC SKY BALCONIES!)
   // =========================================================================
   const sanctuaryWallMat = new THREE.MeshStandardMaterial({
     color: '#dce6f5',
@@ -321,10 +321,42 @@ export function buildVictoryFinishArea(
     side: THREE.DoubleSide,
   });
   disposableMats.push(sanctuaryWallMat);
-  const sanctuaryWall = new THREE.Mesh(wallGeom, sanctuaryWallMat);
-  sanctuaryWall.position.y = FLOOR_HEIGHT / 2;
-  sanctuaryWall.receiveShadow = true;
-  group.add(sanctuaryWall);
+  // Two 5-panel curved wall halves leaving panelIndex 3 (+X East) & panelIndex 9 (-X West) OPEN for Carpet Flyers!
+  const segArc = (Math.PI * 2) / TOWER_SIDES;
+  for (const halfStart of [Math.PI * 0.5 + segArc / 2, Math.PI * 1.5 + segArc / 2]) {
+    const halfWallGeom = new THREE.CylinderGeometry(
+      TOWER_RADIUS,
+      TOWER_RADIUS,
+      FLOOR_HEIGHT,
+      5,
+      1,
+      true,
+      halfStart,
+      segArc * 5
+    );
+    disposableGeoms.push(halfWallGeom);
+    const halfWall = new THREE.Mesh(halfWallGeom, sanctuaryWallMat);
+    halfWall.position.y = FLOOR_HEIGHT / 2;
+    halfWall.receiveShadow = true;
+    group.add(halfWall);
+  }
+  void wallGeom;
+
+  // Golden-framed East (+X) & West (-X) Sky Balcony Arch portals so players can fly cleanly into/out of the Summit!
+  const balcApothem = TOWER_RADIUS * Math.cos(Math.PI / TOWER_SIDES);
+  const balcPillarGeo = new THREE.BoxGeometry(0.55, 11.5, 0.65);
+  const balcBeamGeo = new THREE.BoxGeometry(0.65, 0.65, 10.2);
+  disposableGeoms.push(balcPillarGeo, balcBeamGeo);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-4.8, 4.8]) {
+      const p = new THREE.Mesh(balcPillarGeo, goldTrimMat);
+      p.position.set(sx * balcApothem, 5.75, sz);
+      group.add(p);
+    }
+    const topBeam = new THREE.Mesh(balcBeamGeo, goldTrimMat);
+    topBeam.position.set(sx * balcApothem, 11.6, 0);
+    group.add(topBeam);
+  }
 
   // Royal cobalt-blue architectural perimeter railing/curb around the Victory Hall rim
   const curbGeom = new THREE.TorusGeometry(TOWER_RADIUS - 0.55, 0.42, 10, TOWER_SIDES * 2);
@@ -658,9 +690,249 @@ export function buildVictoryFinishArea(
   group.add(confettiMesh);
 
   // =========================================================================
-  // PER-FRAME FINISH GATE ANIMATION (Portal energy drift, flag waves, star pulse, confetti)
+  // 6. SUMMIT SKY LOUNGE & CARPET FLYERS ROOFTOP TERRACE
+  //    (Welcome Rooftop Messages + Sculpted Park Benches + Animated 3D Sky Swings!)
+  // =========================================================================
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: '#b45309',
+    roughness: 0.58,
+    metalness: 0.08,
+  });
+  const woodLightMat = new THREE.MeshStandardMaterial({
+    color: '#d97706',
+    roughness: 0.52,
+    metalness: 0.08,
+  });
+  const navyMat = mats.getMetalMaterial('#1e3a8a', 0.34, 0.42, '#0f172a', 0.14);
+  disposableMats.push(woodMat, woodLightMat);
+
+  const buildParkBench = (x: number, y: number, z: number, rotY: number) => {
+    const b = new THREE.Group();
+    b.position.set(x, y, z);
+    b.rotation.y = rotY;
+    const seatGeo = new THREE.BoxGeometry(3.2, 0.16, 0.92);
+    const backGeo = new THREE.BoxGeometry(3.2, 0.72, 0.14);
+    const legGeo = new THREE.BoxGeometry(0.18, 0.62, 0.86);
+    const armGeo = new THREE.BoxGeometry(0.16, 0.14, 0.96);
+    disposableGeoms.push(seatGeo, backGeo, legGeo, armGeo);
+
+    const seat = new THREE.Mesh(seatGeo, woodLightMat);
+    seat.position.set(0, 0.64, 0);
+    seat.castShadow = true;
+    seat.receiveShadow = true;
+    b.add(seat);
+
+    const back = new THREE.Mesh(backGeo, woodMat);
+    back.position.set(0, 1.12, -0.40);
+    back.rotation.x = -0.14;
+    back.castShadow = true;
+    b.add(back);
+
+    for (const sx of [-1.36, 0, 1.36]) {
+      const leg = new THREE.Mesh(legGeo, goldTrimMat);
+      leg.position.set(sx, 0.31, 0);
+      b.add(leg);
+    }
+    for (const sx of [-1.52, 1.52]) {
+      const arm = new THREE.Mesh(armGeo, goldTrimMat);
+      arm.position.set(sx, 0.92, -0.02);
+      b.add(arm);
+    }
+    group.add(b);
+  };
+
+  const animatedSwings: { pivot: THREE.Group; phase: number; amp: number }[] = [];
+  const buildSkySwing = (x: number, y: number, z: number, rotY: number, phase: number) => {
+    const s = new THREE.Group();
+    s.position.set(x, y, z);
+    s.rotation.y = rotY;
+
+    const aLegGeo = new THREE.CylinderGeometry(0.10, 0.13, 4.15, 10);
+    const topBarGeo = new THREE.CylinderGeometry(0.13, 0.13, 3.6, 12);
+    topBarGeo.rotateZ(Math.PI / 2);
+    const chainGeo = new THREE.CylinderGeometry(0.035, 0.035, 2.75, 8);
+    const seatGeo = new THREE.BoxGeometry(1.75, 0.14, 0.68);
+    const canopyGeo = new THREE.BoxGeometry(3.75, 0.14, 1.1);
+    disposableGeoms.push(aLegGeo, topBarGeo, chainGeo, seatGeo, canopyGeo);
+
+    // Sculpted A-Frame brass & royal-navy swing pergola
+    for (const sx of [-1.62, 1.62]) {
+      for (const sz of [-1, 1]) {
+        const leg = new THREE.Mesh(aLegGeo, navyMat);
+        leg.position.set(sx, 1.98, sz * 0.62);
+        leg.rotation.x = -sz * 0.28;
+        leg.castShadow = true;
+        s.add(leg);
+      }
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), goldTrimMat);
+      disposableGeoms.push(cap.geometry);
+      cap.position.set(sx, 3.92, 0);
+      s.add(cap);
+    }
+    const bar = new THREE.Mesh(topBarGeo, goldTrimMat);
+    bar.position.set(0, 3.92, 0);
+    s.add(bar);
+
+    const canopy = new THREE.Mesh(canopyGeo, cobaltMat);
+    canopy.position.set(0, 4.12, 0);
+    s.add(canopy);
+
+    // Pivoting hanging chains + warm oak swing seat (gently sways in the sky breeze!)
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 3.88, 0);
+    for (const cx of [-0.74, 0.74]) {
+      const chain = new THREE.Mesh(chainGeo, goldTrimMat);
+      chain.position.set(cx, -1.38, 0);
+      pivot.add(chain);
+    }
+    const seat = new THREE.Mesh(seatGeo, woodLightMat);
+    seat.position.set(0, -2.76, 0);
+    seat.castShadow = true;
+    pivot.add(seat);
+    s.add(pivot);
+
+    animatedSwings.push({ pivot, phase, amp: 0.24 });
+    group.add(s);
+  };
+
+  const buildSummitMessageSign = (
+    title: string,
+    subtitle: string,
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+    w = 7.4,
+    h = 2.4
+  ) => {
+    const signGroup = new THREE.Group();
+    signGroup.position.set(x, y, z);
+    signGroup.rotation.y = rotY;
+
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 320;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createLinearGradient(0, 0, 0, 320);
+      grad.addColorStop(0, '#0f2756');
+      grad.addColorStop(1, '#183c82');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1024, 320);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 14;
+      ctx.strokeRect(12, 12, 1000, 296);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(28, 28, 968, 264);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fde047';
+      ctx.font = '900 66px "Space Grotesk", Arial, sans-serif';
+      ctx.fillText(title, 512, 118, 920);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = '800 36px "Space Grotesk", Arial, sans-serif';
+      ctx.fillText(subtitle, 512, 214, 920);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    disposableTextures.push(tex);
+
+    const frameGeo = new THREE.BoxGeometry(w + 0.36, h + 0.36, 0.28);
+    const faceGeo = new THREE.PlaneGeometry(w, h);
+    const postGeo = new THREE.CylinderGeometry(0.14, 0.18, 2.8, 10);
+    disposableGeoms.push(frameGeo, faceGeo, postGeo);
+
+    const faceMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+    disposableMats.push(faceMat);
+
+    const frame = new THREE.Mesh(frameGeo, goldTrimMat);
+    frame.position.y = 2.6;
+    const frontFace = new THREE.Mesh(faceGeo, faceMat);
+    frontFace.position.set(0, 2.6, 0.16);
+    const backFace = new THREE.Mesh(faceGeo, faceMat);
+    backFace.position.set(0, 2.6, -0.16);
+    backFace.rotation.y = Math.PI;
+    signGroup.add(frame, frontFace, backFace);
+
+    for (const px of [-w * 0.38, w * 0.38]) {
+      const post = new THREE.Mesh(postGeo, goldTrimMat);
+      post.position.set(px, 1.35, 0);
+      signGroup.add(post);
+    }
+    group.add(signGroup);
+  };
+
+  // A. Inside Victory Summit Hall Lounge (Y = 320 -> local Y = 0)
+  buildParkBench(-9.8, 0, 5.4, 0.45);
+  buildParkBench(9.8, 0, 5.4, -0.45);
+  buildSkySwing(-11.4, 0, -5.8, Math.PI / 2, 0);
+  buildSkySwing(11.4, 0, -5.8, -Math.PI / 2, Math.PI * 0.7);
+  buildSummitMessageSign(
+    '★ SKY SUMMIT LOUNGE ★',
+    'YOU REACHED THE TOP! RELAX ON THE SWINGS & FLY OUTSIDE ✦',
+    0,
+    0.2,
+    -14.2,
+    0,
+    7.6,
+    2.25
+  );
+
+  // B. Open-Air Carpet Flyers Rooftop Sky Terrace (Y = 352.0 -> local Y = 32.0!)
+  const roofY = FLOOR_HEIGHT;
+  const roofGoldRingGeo = new THREE.TorusGeometry(18.75, 0.38, 10, 48);
+  roofGoldRingGeo.rotateX(Math.PI / 2);
+  const roofPostGeo = new THREE.CylinderGeometry(0.14, 0.16, 1.35, 10);
+  const roofRailGeo = new THREE.TorusGeometry(18.3, 0.11, 8, 48);
+  roofRailGeo.rotateX(Math.PI / 2);
+  const roofMedallionGeo = new THREE.CylinderGeometry(5.6, 5.8, 0.12, 24);
+  disposableGeoms.push(roofGoldRingGeo, roofPostGeo, roofRailGeo, roofMedallionGeo);
+
+  const roofRim = new THREE.Mesh(roofGoldRingGeo, goldTrimMat);
+  roofRim.position.y = roofY + 0.08;
+  group.add(roofRim);
+
+  const roofRail = new THREE.Mesh(roofRailGeo, goldTrimMat);
+  roofRail.position.y = roofY + 1.25;
+  group.add(roofRail);
+
+  const roofCenter = new THREE.Mesh(roofMedallionGeo, cobaltMat);
+  roofCenter.position.y = roofY + 0.06;
+  group.add(roofCenter);
+
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const post = new THREE.Mesh(roofPostGeo, goldTrimMat);
+    post.position.set(Math.cos(a) * 18.3, roofY + 0.68, Math.sin(a) * 18.3);
+    group.add(post);
+  }
+
+  // Rooftop Carpet Lounge Furniture: 2 Scenic Benches + 2 Swaying Sky Swings + Grand Rooftop Message!
+  buildParkBench(-8.5, roofY, -2.0, Math.PI / 2);
+  buildParkBench(8.5, roofY, -2.0, -Math.PI / 2);
+  buildSkySwing(-7.8, roofY, 8.2, Math.PI * 0.78, 0.4);
+  buildSkySwing(7.8, roofY, 8.2, -Math.PI * 0.78, 1.9);
+  buildSummitMessageSign(
+    '★ ABOVE THE CLOUDS ★',
+    'CARPET FLYERS ROOFTOP · CHILL ON THE BENCHES & SWINGS ✦',
+    0,
+    roofY,
+    -11.8,
+    0,
+    8.4,
+    2.5
+  );
+
+  // =========================================================================
+  // PER-FRAME FINISH GATE & SKY SWING ANIMATION
   // =========================================================================
   const update = (simTime: number): void => {
+    // 0. Smooth Sky Lounge Swings gentle swaying in the breeze!
+    for (let i = 0; i < animatedSwings.length; i++) {
+      const sw = animatedSwings[i];
+      sw.pivot.rotation.x = Math.sin(simTime * 1.45 + sw.phase) * sw.amp;
+    }
     // 1. Warm golden energy portal gentle flow
     portalTex.offset.x = (simTime * 0.08) % 1;
     portalTex.offset.y = (simTime * 0.14) % 1;

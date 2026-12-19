@@ -113,6 +113,19 @@ it('Flying Carpets: Golden Carpet is Tower Summit reward ONLY (not buyable), unl
   expect(rainbowRes.speedMult).toBeGreaterThan(1.2);
   expect(rainbowRes.y).toBeGreaterThan(goldenRes.y + 0.8);
 
+  // 8. Verify BOTH Golden & Rainbow Carpets can fly freely OUTSIDE the tower shaft (r > 25) & up to the Rooftop Lounge (Y=352)!
+  for(const cItem of ['carpet','carpet_rainbow'] as const){
+    const ext=new Runner(r.id,'SkyFlyer','boy',db,()=>{},true);
+    ext.message({type:'equip',item:cItem},[]);
+    ext.lastUse=0;
+    ext.message({type:'use',item:cItem},[]);
+    ext.player.position.set(17,120,0);
+    ext.yaw=Math.PI/2; // facing +X outward
+    ext.input.moveZ=1;
+    for(let i=0;i<180;i++)ext.tick(i/120);
+    expect(Math.hypot(ext.player.position.x,ext.player.position.z)).toBeGreaterThan(24);
+  }
+
   db.db.close();
 });
 

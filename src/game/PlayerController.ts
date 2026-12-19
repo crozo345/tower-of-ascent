@@ -60,6 +60,7 @@ export class PlayerController {
   public isClimbing = false;
   public climbSpeed = 0;
   public speedMultiplier = 1.0;
+  public isCarpetFlying = false;
   public devFlyMode = false;
   public usedDevFly = false;
   public groundCollider: Collider | null = null;
@@ -487,7 +488,8 @@ export class PlayerController {
       this.velocity,
       colliders,
       jumpedThisStep || this.velocity.y > 0.2,
-      this.isClimbing
+      this.isClimbing,
+      this.isCarpetFlying
     );
 
     // Update Ladder Attachment / Detachment

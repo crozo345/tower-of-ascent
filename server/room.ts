@@ -254,9 +254,9 @@ export class Runner {
         const nx=Number(m.p[0]),ny=Number(m.p[1]),nz=Number(m.p[2]);
         if(Number.isFinite(nx)&&Number.isFinite(ny)&&Number.isFinite(nz)){
           p.position.set(
-            Math.max(-82,Math.min(90,nx)),
-            Math.max(-6,Math.min(330,ny)),
-            Math.max(-72,Math.min(42,nz))
+            Math.max(-135,Math.min(135,nx)),
+            Math.max(-8,Math.min(375,ny)),
+            Math.max(-135,Math.min(135,nz))
           );
         }
       }
@@ -732,19 +732,21 @@ export class Runner {
       else {p.velocity.copy(delta.normalize().multiplyScalar(19));p.grounded=false;}
     }
     if(this.flying&&isCarpetItem(this.equipped)){
-      // Unified Flying Carpet physics: Rainbow Trail Carpet flies smoothly faster than Golden Carpet!
+      // Unified Flying Carpet physics: free exterior flight + Rainbow Trail Carpet flies faster than Golden!
       const cSpec=CARPET_SPECS[this.equipped];
       this.energy=999;
       p.speedMultiplier=cSpec.speedMultiplier;
+      p.isCarpetFlying=true;
       const target=this.input.jumpPressed?cSpec.verticalSpeed:this.input.flyDownPressed?-cSpec.verticalSpeed:p.position.y<.65?2.2:0;
       p.velocity.y+=(target-p.velocity.y)*.12+32*step;p.grounded=false;
     }else{
       this.energy=999;
       p.speedMultiplier=1.0;
+      p.isCarpetFlying=false;
     }
     p.step(step,this.input,this.yaw,this.map.shapes,'checkpoint',this.events);
     if(this.shiftLock&&!p.isClimbing)p.facingYaw=this.yaw;
-    if(p.position.y>325){p.position.y=325;p.velocity.y=0;}
+    if(p.position.y>372){p.position.y=372;p.velocity.y=0;}
     // Free Electric Sky Parkour Prize Pedestal: unlocks the Electric Taser for FREE!
     if(!this.hasTaser&&atElectricPrize(this.pos)){
       if(this.economy.unlockFree(this.id,'taser')){

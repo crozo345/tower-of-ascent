@@ -27,6 +27,7 @@ import { buildTowerLightFixtures } from './assets/LightFixtureKit';
 import { buildHallOfFame, type HallOfFameHandle } from './HallOfFameBuilder';
 import { buildAllTimeWallTv, type AllTimeWallTvHandle } from './AllTimeWallTvBuilder';
 import { buildElectricObbyVisuals } from '../social/ElectricObbyBuilder';
+import { TOWER_SKY_WINDOWS } from '../social/protocol';
 
 export interface DynamicObstacle {
   collider: Collider;
@@ -49,7 +50,7 @@ export interface BuiltTower {
   updateDynamic: (dt: number, simTime: number) => void;
   stepObstacles: (simTime:number) => void;
   updateEffects: (dt:number,simTime:number) => void;
-  setVisibleFloorRange: (centerFloor: number | null) => void;
+  setVisibleFloorRange: (centerFloor: number | null, showExterior?: boolean) => void;
   setPerformanceMode: (ultraLow: boolean) => void;
   setAdaptiveProfile: (opts: {
     floorLodRadius: 1 | 2 | 3;
@@ -424,18 +425,137 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
         targetGroup.add(jamb);
       }
     } else {
-      const wallMesh = new THREE.Mesh(wallGeom, wallMat);
-      wallMesh.position.y = meta.baseY + FLOOR_HEIGHT / 2;
-      wallMesh.receiveShadow = true;
-      targetGroup.add(wallMesh);
+      const skyWin = TOWER_SKY_WINDOWS.find((w) => w.floorIndex === meta.index);
+      if (skyWin) {
+        // Organized Scenic Sky Window for Flying Carpets to exit & soar around the exterior!
+        const centerTheta = (skyWin.panelIndex / TOWER_SIDES) * Math.PI * 2;
+        const openThetaStart = centerTheta + Math.PI / TOWER_SIDES;
+        const openThetaLen = ((TOWER_SIDES - 1) / TOWER_SIDES) * Math.PI * 2;
 
-      const extBand = new THREE.Mesh(extBandGeom, extBandMat);
-      extBand.position.y = meta.baseY + 1.7;
-      targetGroup.add(extBand);
+        const wWallGeom = new THREE.CylinderGeometry(
+          TOWER_RADIUS,
+          TOWER_RADIUS,
+          FLOOR_HEIGHT,
+          TOWER_SIDES - 1,
+          1,
+          true,
+          openThetaStart,
+          openThetaLen
+        );
+        disposableGeoms.push(wWallGeom);
+        const wallMesh = new THREE.Mesh(wWallGeom, wallMat);
+        wallMesh.position.y = meta.baseY + FLOOR_HEIGHT / 2;
+        wallMesh.receiveShadow = true;
+        targetGroup.add(wallMesh);
 
-      const extGlass = new THREE.Mesh(extGlassGeom, extGlassMat);
-      extGlass.position.y = meta.baseY + FLOOR_HEIGHT / 2 + 1.7;
-      targetGroup.add(extGlass);
+        const wBandGeom = new THREE.CylinderGeometry(
+          TOWER_RADIUS + 0.55,
+          TOWER_RADIUS + 0.55,
+          3.4,
+          TOWER_SIDES - 1,
+          1,
+          true,
+          openThetaStart,
+          openThetaLen
+        );
+        disposableGeoms.push(wBandGeom);
+        const extBand = new THREE.Mesh(wBandGeom, extBandMat);
+        extBand.position.y = meta.baseY + 1.7;
+        targetGroup.add(extBand);
+
+        const wGlassGeom = new THREE.CylinderGeometry(
+          TOWER_RADIUS + 0.25,
+          TOWER_RADIUS + 0.25,
+          FLOOR_HEIGHT - 3.4,
+          TOWER_SIDES - 1,
+          1,
+          true,
+          openThetaStart,
+          openThetaLen
+        );
+        disposableGeoms.push(wGlassGeom);
+        const extGlass = new THREE.Mesh(wGlassGeom, extGlassMat);
+        extGlass.position.y = meta.baseY + FLOOR_HEIGHT / 2 + 1.7;
+        targetGroup.add(extGlass);
+
+        // Sculpted Royal-Gold & Sky-Cyan Framed Sky Window Portal + Exterior Launch Sill
+        const apothem = TOWER_RADIUS * Math.cos(Math.PI / TOWER_SIDES);
+        const bayWidth = 2 * TOWER_RADIUS * Math.sin(Math.PI / TOWER_SIDES);
+        const localSill = skyWin.sillY - meta.baseY;
+        const localTop = skyWin.topY - meta.baseY;
+        const winH = localTop - localSill;
+        const winW = bayWidth - 1.4;
+        const frameGroup = new THREE.Group();
+        frameGroup.position.set(
+          Math.sin(centerTheta) * apothem,
+          meta.baseY,
+          Math.cos(centerTheta) * apothem
+        );
+        frameGroup.rotation.y = centerTheta;
+
+        const panelFillMat = wallMat.clone();
+        panelFillMat.side = THREE.DoubleSide;
+        disposableMats.push(panelFillMat);
+        const goldFrameMat = mats.getMetalMaterial('#fbbf24', 0.24, 0.72, '#b45309', 0.22);
+        const cyanGlowMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+        disposableMats.push(cyanGlowMat);
+
+        // Solid wall apron below sill & header above window top (clean architectural framing!)
+        if (localSill > 0.2) {
+          const lowerGeo = new THREE.PlaneGeometry(bayWidth + 0.06, localSill);
+          disposableGeoms.push(lowerGeo);
+          const lowerWall = new THREE.Mesh(lowerGeo, panelFillMat);
+          lowerWall.position.set(0, localSill / 2, 0);
+          frameGroup.add(lowerWall);
+        }
+        const upperH = FLOOR_HEIGHT - localTop;
+        if (upperH > 0.2) {
+          const upperGeo = new THREE.PlaneGeometry(bayWidth + 0.06, upperH);
+          disposableGeoms.push(upperGeo);
+          const upperWall = new THREE.Mesh(upperGeo, panelFillMat);
+          upperWall.position.set(0, localTop + upperH / 2, 0);
+          frameGroup.add(upperWall);
+        }
+
+        // Golden window frame pillars, header beam, glowing cyan sill & exterior carpet launch balcony!
+        const jambGeo = new THREE.BoxGeometry(0.42, winH + 0.6, 0.65);
+        const headerGeo = new THREE.BoxGeometry(winW + 0.85, 0.55, 0.72);
+        const sillGeo = new THREE.BoxGeometry(winW + 1.1, 0.42, 2.2);
+        const glowStripGeo = new THREE.BoxGeometry(winW + 0.2, 0.14, 0.22);
+        disposableGeoms.push(jambGeo, headerGeo, sillGeo, glowStripGeo);
+
+        for (const sx of [-1, 1]) {
+          const jamb = new THREE.Mesh(jambGeo, goldFrameMat);
+          jamb.position.set(sx * (winW / 2 + 0.21), localSill + winH / 2, 0.08);
+          frameGroup.add(jamb);
+        }
+        const header = new THREE.Mesh(headerGeo, goldFrameMat);
+        header.position.set(0, localTop + 0.22, 0.08);
+        frameGroup.add(header);
+
+        const sill = new THREE.Mesh(sillGeo, goldFrameMat);
+        sill.position.set(0, localSill - 0.18, 0.68);
+        frameGroup.add(sill);
+
+        const glowStrip = new THREE.Mesh(glowStripGeo, cyanGlowMat);
+        glowStrip.position.set(0, localSill + 0.06, 1.65);
+        frameGroup.add(glowStrip);
+
+        targetGroup.add(frameGroup);
+      } else {
+        const wallMesh = new THREE.Mesh(wallGeom, wallMat);
+        wallMesh.position.y = meta.baseY + FLOOR_HEIGHT / 2;
+        wallMesh.receiveShadow = true;
+        targetGroup.add(wallMesh);
+
+        const extBand = new THREE.Mesh(extBandGeom, extBandMat);
+        extBand.position.y = meta.baseY + 1.7;
+        targetGroup.add(extBand);
+
+        const extGlass = new THREE.Mesh(extGlassGeom, extGlassMat);
+        extGlass.position.y = meta.baseY + FLOOR_HEIGHT / 2 + 1.7;
+        targetGroup.add(extGlass);
+      }
     }
 
     const dividerMat = new THREE.MeshStandardMaterial({
@@ -926,6 +1046,7 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
   let lastPodiumAnimTime = -1;
   let floatBlockFrameToggle = false;
   let lastCenterFloor: number | null = null;
+  let lastShowExterior = false;
 
   /**
    * Fine-grained Adaptive Quality control for the 3D Tower world.
@@ -946,7 +1067,7 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
     }
     floatBlocks.visible = showDecor;
     motePoints.visible = decorativeLevel === 'full';
-    setVisibleFloorRange(lastCenterFloor);
+    setVisibleFloorRange(lastCenterFloor, lastShowExterior);
   };
 
   const setPerformanceMode = (ultraLow: boolean): void => {
@@ -960,13 +1081,14 @@ export function buildTower(scene: THREE.Scene, renderer?: THREE.WebGLRenderer): 
   /**
    * Vertical Floor Visibility Culling (LOD):
    * - Pass `null` during Start Menu Exterior Orbit to show ALL 10 floors + base + summit!
-   * - Pass player's `currentFloor` during gameplay to render `[floor-R .. floor+R]`
-   *   keeping draw calls low and FPS buttery smooth across High / Balanced / Performance profiles.
+   * - Pass `showExterior = true` when flying outside the Tower on a Carpet to reveal Sky Realm & exterior Tower!
+   * - Pass player's `currentFloor` during interior gameplay to render `[floor-R .. floor+R]`.
    */
-  const setVisibleFloorRange = (centerFloor: number | null): void => {
+  const setVisibleFloorRange = (centerFloor: number | null, showExterior = false): void => {
     lastCenterFloor = centerFloor;
-    realm.world.visible = centerFloor === null;
-    if (centerFloor === null) {
+    lastShowExterior = showExterior;
+    realm.world.visible = centerFloor === null || showExterior;
+    if (centerFloor === null || showExterior) {
       for (let i = 0; i < floorGroups.length; i++) {
         floorGroups[i].visible = true;
       }

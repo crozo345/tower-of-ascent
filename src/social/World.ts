@@ -9,7 +9,7 @@ import type {Account,Avatar,Frame,Item,JoinErrorCode,JoinRequest,RoomState} from
 import type {AchievementId,ProgressionSnapshot} from './progression';
 import {plaque,release,shop,toolModel,glassCourt,RainbowCarpetTrail} from './models';
 import {buildFireSlapObbyVisuals,type FireSlapObbyHandle} from './FireSlapObbyBuilder';
-import {CARPET_SPECS,FIRE_START_POS,inFireSlapZone,isCarpetItem,WS_CLOSE_CODES} from './protocol';
+import {arena,CARPET_SPECS,FIRE_START_POS,inFireSlapZone,isCarpetItem,WS_CLOSE_CODES} from './protocol';
 
 export type ProgressionEventMsg={xpGained:number;coinGained?:number;leveledUp:boolean;newLevel:number;unlockedAchievements:AchievementId[];source?:string;stamp:number};
 export type CarpetUnlockMsg={item:'carpet';stamp:number};
@@ -458,7 +458,7 @@ export class World {
     // Instant zero-latency local Flying Carpet takeoff/landing (supports BOTH Golden & Rainbow Carpets!)
     if(isCarpetItem(item)&&this.localShocked<=0&&this.localRagdoll<=0){
       const me=f?.players.find(a=>a.id===f.id);
-      const inArena=me&&me.p[0]<-30;
+      const inArena=me&&arena(me.p);
       if(!inArena){
         this.localFlying=!this.localFlying;
         this.localFlyingGraceUntil=now+600;
@@ -620,7 +620,7 @@ export class World {
     // =========================================================================
     const physStep=1/120;
     this.physicsAcc=Math.min(0.08,this.physicsAcc+dt);
-    const inArena=p.position.x < -30;
+    const inArena=arena([p.position.x,p.position.y,p.position.z]);
     const events=localEvents??this.noopEvents;
     if(this._boundEvents!==events||!this._onlineEvents){
       this._boundEvents=events;
@@ -732,11 +732,13 @@ export class World {
         if(this.localRagdoll>0){
           // Tower-wide physical ragdoll knockback tumble!
           p.speedMultiplier=1.0;
+          p.isCarpetFlying=false;
           const damp=Math.exp(-(p.grounded?3.2:0.35)*physStep);
           p.velocity.x*=damp;p.velocity.z*=damp;
           p.step(physStep,this._zeroInput,yaw,this.tower.colliders,'checkpoint',onlineEvents);
         }else if(this.localShocked>0){
           p.speedMultiplier=1.0;
+          p.isCarpetFlying=false;
           p.velocity.x=0;p.velocity.z=0;if(p.velocity.y>0)p.velocity.y=0;
           p.step(physStep,this._zeroInput,yaw,this.tower.colliders,'checkpoint',onlineEvents);
         }else{
@@ -751,16 +753,18 @@ export class World {
           }
           if(this.localFlying&&activeCarpetSpec){
             p.speedMultiplier=activeCarpetSpec.speedMultiplier;
+            p.isCarpetFlying=true;
             const vSpd=activeCarpetSpec.verticalSpeed;
             const targetVy=stepInput.jumpPressed?vSpd:stepInput.flyDownPressed?-vSpd:p.position.y<.65?2.2:0;
             p.velocity.y+=(targetVy-p.velocity.y)*.12+32*physStep;
             p.grounded=false;
           }else{
             p.speedMultiplier=1.0;
+            p.isCarpetFlying=false;
           }
           p.step(physStep,stepInput,yaw,this.tower.colliders,'checkpoint',onlineEvents);
           if(shiftLock&&!p.isClimbing)p.facingYaw=yaw;
-          if(p.position.y>325){p.position.y=325;p.velocity.y=0;}
+          if(p.position.y>372){p.position.y=372;p.velocity.y=0;}
         }
       }
     }
@@ -776,9 +780,9 @@ export class World {
     // Update visual effects once per render frame (coins, sky realm, bounce rings, shop stall)
     this.tower.updateEffects(dt,this.displayTime);
     this.stall.g.visible=p.currentFloor<2 && p.position.x > -30 && p.position.x < 30;
-    this.court.visible=p.position.x < -25;
+    this.court.visible=p.position.x < -25 && p.position.y < 24 && Math.abs(p.position.z) < 28;
     this.fireObby.gateGroup.visible=p.currentFloor<2 && p.position.x > -30 && p.position.x < 30;
-    this.fireObby.arenaGroup.visible=p.position.x > 30;
+    this.fireObby.arenaGroup.visible=p.position.x > 30 && p.position.y < 36;
     if(this.stall.g.visible)this.stall.tick(this.displayTime);
     if(this.fireObby.gateGroup.visible||this.fireObby.arenaGroup.visible)this.fireObby.update(this.displayTime);
     if(inFireSlapZone(p.position.x,p.position.y,p.position.z)&&p.position.y<-2.2){

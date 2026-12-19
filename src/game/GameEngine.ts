@@ -29,7 +29,7 @@ import {
   QUALITY_LADDER,
 } from './PerformanceGovernor';
 import {World,type View} from '../social/World';
-import type {JoinRequest} from '../social/protocol';
+import {arena,type JoinRequest} from '../social/protocol';
 
 const MENU_SPARK_COLORS = ['#ff1e56', '#a855f7', '#38bdf8', '#fbbf24'] as const;
 
@@ -191,6 +191,7 @@ export class GameEngine {
   private victoryFireworkTimer = 0;
   private lastReportedFloor = 0;
   private lastCulledFloor: number | null = null;
+  private lastExteriorView = false;
   private stepDistAccum = 0;
   private shopOpenForAudio = false;
   private tapDownInfo: { x: number; y: number; time: number; id: number } | null = null;
@@ -538,7 +539,7 @@ export class GameEngine {
       this.audio.setMusicState('shop');
       return;
     }
-    if (this.player.position.x < -30) {
+    if (arena([this.player.position.x, this.player.position.y, this.player.position.z])) {
       this.audio.setMusicState('slapZone');
       return;
     }
@@ -882,10 +883,10 @@ export class GameEngine {
       const frameInput = this.input.consumeFrameState(dt);
 
       if(this.world){
-        const wasOutside = this.player.position.x < -30;
+        const wasInArena = arena([this.player.position.x, this.player.position.y, this.player.position.z]);
         this.world.tick(dt,this.player,frameInput,this.cameraCtrl.yaw,this.camera,this.cameraCtrl.shiftLock,this.playerEvents);
-        const outside = this.player.position.x < -30;
-        if(wasOutside!==outside)this.cameraCtrl.resetBehind(outside?-Math.PI/2:Math.PI/2,this.player.position);
+        const nowInArena = arena([this.player.position.x, this.player.position.y, this.player.position.z]);
+        if(wasInArena!==nowInArena)this.cameraCtrl.resetBehind(nowInArena?-Math.PI/2:Math.PI/2,this.player.position);
         this.walletCoins=this.world.view.account?.coins??0;
         this.coinsCollected=this.world.view.account?.picked.length??0;
       }else{
@@ -934,10 +935,14 @@ export class GameEngine {
 
       }
       const visualPos = this.world ? this.world.renderPosition : this._renderPlayerPos;
-      // Vertical Floor Visibility Culling (LOD) keeps GPU draw calls low on mobile!
-      if (this.lastCulledFloor !== this.player.currentFloor) {
+      // Vertical Floor Visibility Culling + Panoramic Exterior Sky Realm when flying outside the Tower!
+      const exteriorView =
+        Math.hypot(this.player.position.x, this.player.position.z) > 19.2 ||
+        this.player.position.y > VICTORY_Y + 24;
+      if (this.lastCulledFloor !== this.player.currentFloor || this.lastExteriorView !== exteriorView) {
         this.lastCulledFloor = this.player.currentFloor;
-        this.tower.setVisibleFloorRange(this.player.currentFloor);
+        this.lastExteriorView = exteriorView;
+        this.tower.setVisibleFloorRange(this.player.currentFloor, exteriorView);
       }
 
       if (!this.world) this.tower.updateEffects(dt,this.simTime);
@@ -1011,9 +1016,11 @@ export class GameEngine {
       this.world?.draw(dt,this.character,this.camera);
       const py = this.player.position.y;
       const snappedPy = Math.round(py / 1.5) * 1.5;
-      const lightX = this.player.position.x < -30 ? -62 : 0;
-      this.sunLight.position.set(lightX + 16, snappedPy + 32, 14);
-      this.sunLight.target.position.set(lightX, snappedPy, 0);
+      const inSlapRoom = arena([this.player.position.x, py, this.player.position.z]);
+      const lightX = inSlapRoom ? -62 : this.player.position.x;
+      const lightZ = inSlapRoom ? 0 : this.player.position.z;
+      this.sunLight.position.set(lightX + 16, snappedPy + 32, lightZ + 14);
+      this.sunLight.target.position.set(lightX, snappedPy, lightZ);
       this.sunLight.target.updateMatrixWorld();
       this.playerLight.position.set(
         this.player.position.x,

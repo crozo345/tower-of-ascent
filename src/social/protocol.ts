@@ -291,6 +291,54 @@ export function atFireReturn([x, y, z]: XYZ): boolean {
   );
 }
 
+// =========================================================================
+// Organized Scenic Sky Windows (for Flying Carpets to exit & soar outside!)
+// panelIndex k in 0..11 corresponds to centerTheta = (k / 12) * 2*PI where (x,z) = (sin(theta), cos(theta)) * R
+// =========================================================================
+export interface TowerSkyWindow {
+  floorIndex: number; // 1..10 (and 11 = Victory Hall)
+  panelIndex: number; // 0..11
+  baseY: number;
+  sillY: number;
+  topY: number;
+}
+
+export const TOWER_SKY_WINDOWS: readonly TowerSkyWindow[] = [
+  { floorIndex: 1, panelIndex: 2, baseY: 0, sillY: 11.5, topY: 27.5 },
+  { floorIndex: 2, panelIndex: 10, baseY: 32, sillY: 38.0, topY: 56.0 },
+  { floorIndex: 4, panelIndex: 3, baseY: 96, sillY: 102.0, topY: 120.0 },
+  { floorIndex: 6, panelIndex: 9, baseY: 160, sillY: 166.0, topY: 184.0 },
+  { floorIndex: 8, panelIndex: 1, baseY: 224, sillY: 230.0, topY: 248.0 },
+  { floorIndex: 10, panelIndex: 7, baseY: 288, sillY: 294.0, topY: 312.0 },
+];
+
+export const SUMMIT_ROOF_Y = 352.0;
+
+/**
+ * Returns true if (x, y, z) is passing through one of the organized Scenic Sky Windows
+ * OR out in the open exterior sky around/above the tower!
+ */
+export function inTowerSkyWindow(x: number, y: number, z: number): boolean {
+  const r = Math.hypot(x, z);
+  if (r < 14.5) return false;
+  if (r > 20.6) return true; // Already outside the tower shaft wall
+  if (y >= 321.5 && y <= 346.0 && Math.abs(z) <= 5.2 && Math.abs(x) >= 15.0) {
+    // Open panoramic East (+X) & West (-X) Sky Balconies in the Summit Lounge!
+    return true;
+  }
+  const theta = Math.atan2(x, z);
+  for (let i = 0; i < TOWER_SKY_WINDOWS.length; i++) {
+    const w = TOWER_SKY_WINDOWS[i];
+    if (y < w.sillY - 0.6 || y > w.topY + 0.6) continue;
+    const center = (w.panelIndex / 12) * Math.PI * 2;
+    let diff = theta - center;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) <= Math.PI / 12 + 0.04) return true;
+  }
+  return false;
+}
+
 export interface Avatar {
   id: string;
   name: string;

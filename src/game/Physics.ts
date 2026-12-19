@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Collider } from '../types/game';
-import { inElectricSkyZone, inFireSlapZone } from '../social/protocol';
+import { inElectricSkyZone, inFireSlapZone, inTowerSkyWindow } from '../social/protocol';
 import {
   PLAYER_HEIGHT,
   PLAYER_RADIUS,
@@ -404,7 +404,8 @@ export function resolvePlayerCollisions(
   velocity: THREE.Vector3,
   colliders: Collider[],
   isJumpingUp: boolean,
-  isClimbing = false
+  isClimbing = false,
+  allowExteriorFlight = false
 ): PhysicsStepOutput {
   const result = _stepOut;
   result.grounded = false;
@@ -507,9 +508,15 @@ export function resolvePlayerCollisions(
       }
     }
 
-    // 12-sided tower interior shaft wall containment (covers entire 320u tower + victory hall!)
-    // Exempt the Floor 2-3 "FREE ELECTRIC" doorway opening & exterior aerial sky parkour zone.
-    const inElectricDoorOrSky =
+    // 12-sided tower interior shaft wall containment (covers 320u tower + victory hall)
+    // Exempts:
+    // - ALL Flying Carpet exterior flight (players can fly freely out Sky Windows & all around the exterior!)
+    // - Organized Scenic Sky Windows, Victory Hall East/West Balconies, Electric Sky Parkour & Fire Volcano!
+    const radialDist = Math.hypot(feetPos.x, feetPos.z);
+    const inExteriorOrOpening =
+      allowExteriorFlight ||
+      radialDist > TOWER_RADIUS + 1.0 ||
+      inTowerSkyWindow(feetPos.x, feetPos.y, feetPos.z) ||
       inFireSlapZone(feetPos.x, feetPos.y, feetPos.z) ||
       (feetPos.z <= -20.2 && inElectricSkyZone(feetPos.x, feetPos.y, feetPos.z)) ||
       (feetPos.z <= -16.5 &&
@@ -517,7 +524,14 @@ export function resolvePlayerCollisions(
         feetPos.y >= 63.0 &&
         feetPos.y <= 70.6);
 
-    if (!inElectricDoorOrSky && feetPos.y >= -2 && feetPos.y <= VICTORY_Y + 36) {
+    if (allowExteriorFlight && radialDist > 128) {
+      // Soft exterior sky dome boundary (128m around the Tower so carpet flyers have massive open sky!)
+      const inv = 128 / radialDist;
+      feetPos.x *= inv;
+      feetPos.z *= inv;
+    }
+
+    if (!inExteriorOrOpening && feetPos.y >= -2 && feetPos.y <= VICTORY_Y + 31.5) {
       const maxDist = SHAFT_WALLS[0].apothem - PLAYER_RADIUS - 0.06;
       if (feetPos.x * feetPos.x + feetPos.z * feetPos.z > (maxDist - 1.2) * (maxDist - 1.2)) {
         for (let w = 0; w < SHAFT_WALLS.length; w++) {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Collider, InputState } from '../types/game';
-import { inElectricSkyZone, inFireSlapZone } from '../social/protocol';
+import { inElectricSkyZone, inFireSlapZone, inTowerSkyWindow } from '../social/protocol';
 import { TOWER_RADIUS, TOWER_SIDES, VICTORY_Y } from './constants';
 
 const _target = new THREE.Vector3();
@@ -335,14 +335,21 @@ export class CameraController {
       const py = target.y + _dir.y * d;
       const pz = target.z + _dir.z * d;
 
-      // 1. Keep camera strictly inside tower shaft walls (exempt Slap Glass Arena & Floor 2-3 Electric Sky Parkour!)
+      // 1. Keep camera strictly inside tower shaft walls ONLY when player is inside the shaft!
+      // Automatically releases when flying outside on a Carpet, passing through Sky Windows, or on Summit Rooftop!
+      const targetRadial = Math.hypot(target.x, target.z);
+      const outsideOrWindow =
+        targetRadial > TOWER_RADIUS - 1.2 ||
+        target.y > VICTORY_Y + 29 ||
+        inTowerSkyWindow(target.x, target.y, target.z);
       if (
+        !outsideOrWindow &&
         target.x > -30 &&
         !inFireSlapZone(target.x, target.y, target.z) &&
         !inElectricSkyZone(target.x, target.y, target.z) &&
         !(target.z <= -15.5 && Math.abs(target.x) <= 4.5 && target.y >= 62.5 && target.y <= 74.0) &&
         py >= -2 &&
-        py <= VICTORY_Y + 36
+        py <= VICTORY_Y + 31.5
       ) {
         const radial = Math.hypot(px, pz);
         if (radial > CAMERA_SHAFT_LIMIT) {
