@@ -115,4 +115,37 @@ describe('TASK 06 — Progression, XP, Daily Missions, Achievements & Titles', (
     expect(r.player.position.z).toBeCloseTo(24, 1);
     db.db.close();
   });
+
+  it('allows claiming completed missions, achievements & equipping titles while Progression modal pauses player movement', () => {
+    const db = new Economy(':memory:');
+    const world = createObstacleWorld();
+    const sent: Record<string, unknown>[] = [];
+    const r = new Runner(db.identify()!.id, 'ClaimTester', 'boy', db, (m) => sent.push(m as Record<string, unknown>), false, world);
+
+    // Complete Coin Rush (10 coins) -> also unlocks ach_first_coin
+    for (let i = 0; i < 10; i++) {
+      db.recordProgress(r.id, { type: 'coin' });
+    }
+
+    // Opening Progression modal sends state with paused: true!
+    r.message({ type: 'state', p: [0, 0.55, 2.5], v: [0, 0, 0], yaw: 0, ground: true, paused: true }, [r]);
+    expect(r.paused).toBe(true);
+
+    // Claim daily_coins_10 while paused -> MUST succeed and credit coins + XP!
+    const coinsBefore = db.account(r.id).coins;
+    r.message({ type: 'claimMission', missionId: 'daily_coins_10' }, [r]);
+    expect(db.account(r.id).coins).toBe(coinsBefore + 25);
+    expect(db.getProgression(r.id).missions.find((m) => m.id === 'daily_coins_10')?.claimed).toBe(true);
+
+    // Claim ach_first_coin while paused -> MUST succeed and credit coins (+15) + XP!
+    const coinsAfterMission = db.account(r.id).coins;
+    r.message({ type: 'claimAchievement', achId: 'ach_first_coin' }, [r]);
+    expect(db.account(r.id).coins).toBe(coinsAfterMission + 15);
+    expect(db.getProgression(r.id).achievements.find((a) => a.id === 'ach_first_coin')?.claimed).toBe(true);
+
+    // Duplicate claim while paused -> MUST NOT credit again!
+    r.message({ type: 'claimMission', missionId: 'daily_coins_10' }, [r]);
+    expect(db.account(r.id).coins).toBe(coinsAfterMission + 15);
+    db.db.close();
+  });
 });

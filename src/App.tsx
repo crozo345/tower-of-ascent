@@ -756,10 +756,6 @@ export const App: React.FC = () => {
     handleUpdateSettings({ musicEnabled: !settingsRef.current.musicEnabled });
   }, [handleUpdateSettings]);
 
-  const handleToggleDevFly = useCallback(() => {
-    engineRef.current?.toggleDevFly();
-  }, []);
-
   const handleOpenRooms = useCallback(() => {
     setRoomBrowserError(null);
     setPendingRoomCode(null);
@@ -969,9 +965,6 @@ export const App: React.FC = () => {
             onToggleShiftLock={handleToggleShiftLock}
             onToggleMusic={handleToggleMusic}
             onToggleFullscreen={handleToggleFullscreen}
-            onToggleDevFly={
-              import.meta.env.DEV && !social ? handleToggleDevFly : undefined
-            }
           />
 
           {social && phase==='playing' && engineRef.current?.world && (

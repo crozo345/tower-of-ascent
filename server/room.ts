@@ -129,7 +129,6 @@ export class Runner {
   player=new PlayerController(); map:ObstacleWorld; input=empty(); yaw=Math.PI; aim=new V(0,0,-1);
   equipped:Item|null=null; anchor:V|null=null; flying=false; energy=8; cooldown=0; shield=2.5; swing=0; hit=0; pull=0;
   shocked=0; shockShield=0; zapTimer=0; zapTarget:XYZ|null=null; hasTaser=false; hasFireSlap=false; isBot=false;
-  qaHoldUntil=0;
   activeTitle:TitleId='rookie';
   private lastTrackedCp=0;
   private runStartMs=Date.now();
@@ -325,8 +324,7 @@ export class Runner {
       }
       return;
     }
-    if(this.paused)return;
-    if(this.shocked>0||this.ragdoll>0)return;
+    // UI & Account Modal actions MUST work while paused (Progression / Bag / Carpets / Shop / Customize modals pause movement!)
     if(m.type==='claimMission'&&!this.isBot){
       const res=this.economy.claimMission(this.id,String(m.missionId??'') as MissionId);
       if(res.ok){
@@ -367,37 +365,6 @@ export class Runner {
       this.sync();
       return;
     }
-    if(m.type==='dev_carpets'&&!this.isBot&&m.key===(process.env.DEV_QA_KEY||'crozo2026')){
-      this.economy.unlockFree(this.id,'carpet');
-      this.economy.unlockFree(this.id,'carpet_rainbow');
-      this.sync();
-      this.stop();
-      this.equipped='carpet_rainbow';
-      this.send({type:'carpetUnlock',item:'carpet'});
-      return;
-    }
-    if(m.type==='qa_fire'&&!this.isBot){
-      this.travelFire(true);
-      this.hasFireSlap=true;
-      this.economy.unlockFree(this.id,'slap_fire');
-      this.sync();
-      this.equipped='slap_fire';
-      const dummy=others.find(o=>o!==this&&o.isBot);
-      if(dummy){
-        dummy.qaHoldUntil=performance.now()+35000;
-        dummy.shield=0;dummy.ragdoll=0;dummy.shocked=0;dummy.stop();
-        dummy.player.velocity.set(0,0,0);dummy.player.grounded=true;dummy.player.groundCollider=null;
-        dummy.player.position.set(FIRE_START_POS[0],FIRE_START_POS[1],FIRE_START_POS[2]-2.3);
-        dummy.player.facingYaw=0;dummy.yaw=0;
-      }
-      return;
-    }
-    if(m.type==='enter'&&atGate(this.pos)){this.travel(true);return;}
-    if(m.type==='leave'&&arena(this.pos)){this.travel(false);return;}
-    if(m.type==='devCoins'&&process.env.NODE_ENV!=='production'){
-      if(this.economy.grantDevCoins(this.id,500)){this.sync();this.note('coin');}
-      return;
-    }
     if(m.type==='adReward'){
       const nowMs=performance.now();
       if(this.lastAdRewardAt>0&&nowMs-this.lastAdRewardAt<55000){
@@ -407,6 +374,26 @@ export class Runner {
       if(this.economy.grantAdReward(this.id,50)){this.sync();this.note('adRewarded');}
       return;
     }
+    if(m.type==='buy'){
+      const buyItem=m.item as Item;
+      if(!items.includes(buyItem)||!buyableItems.includes(buyItem as BuyableItem))return this.note('declined');
+      const requiredStall = isSlapItem(buyItem) ? 'slap' : isCarpetItem(buyItem) ? 'carpet' : buyItem;
+      if(nearStall(this.pos)!==requiredStall)return this.note('closer');
+      if(!this.economy.buy(this.id,buyItem as BuyableItem))return this.note('declined');
+      this.sync();this.note('bought');this.stop();this.equipped=buyItem;return;
+    }
+    if(m.type==='equip'){
+      const eqItem=m.item as Item;
+      if(!items.includes(eqItem))return;
+      if(this.economy.account(this.id).owned.includes(eqItem)){
+        this.stop();this.equipped=this.equipped===eqItem?null:eqItem;
+      }
+      return;
+    }
+    if(this.paused)return;
+    if(this.shocked>0||this.ragdoll>0)return;
+    if(m.type==='enter'&&atGate(this.pos)){this.travel(true);return;}
+    if(m.type==='leave'&&arena(this.pos)){this.travel(false);return;}
     if(m.type==='respawn'){
       this.stop();
       if(!this.clientAuth){
@@ -416,16 +403,6 @@ export class Runner {
     }
     const item=m.item as Item;
     if(!items.includes(item))return;
-    if(m.type==='buy'){
-      if(!buyableItems.includes(item as BuyableItem))return this.note('declined');
-      const requiredStall = isSlapItem(item) ? 'slap' : isCarpetItem(item) ? 'carpet' : item;
-      if(nearStall(this.pos)!==requiredStall)return this.note('closer');
-      if(!this.economy.buy(this.id,item as BuyableItem))return this.note('declined');
-      this.sync();this.note('bought');this.stop();this.equipped=item;return;
-    }
-    if(m.type==='equip'&&this.economy.account(this.id).owned.includes(item)){
-      this.stop();this.equipped=this.equipped===item?null:item;return;
-    }
     if(m.type!=='use'||item!==this.equipped||performance.now()-this.lastUse<130)return;
     // Inside Glass Slap Room, only Slap variants & Electric Taser are permitted; across the Tower ALL tools work!
     if(arena(this.pos)&&!isSlapItem(item)&&item!=='taser')return this.note('slapOnly');
@@ -859,11 +836,6 @@ export class BotRunner extends Runner {
   stepAI(t:number,others:Runner[]=[]){
     this.last=performance.now();
     this.paused=false;
-    if(this.qaHoldUntil>this.last){
-      this.input=empty();
-      this.tick(t,others);
-      return;
-    }
     this.brain.update(
       this,
       step,

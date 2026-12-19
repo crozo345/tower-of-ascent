@@ -325,9 +325,6 @@ export class GameEngine {
       onTogglePov: () => {
         this.toggleFirstPerson();
       },
-      onToggleDevFly: () => {
-        this.toggleDevFly();
-      },
       onToggleShiftLock: () => {
         this.toggleShiftLock();
       },
@@ -1103,7 +1100,7 @@ export class GameEngine {
       shiftLock: this.cameraCtrl.shiftLock,
       pointerLocked: this.input.pointerLocked,
       webglLost: this.webglLost,
-      devFlyActive: import.meta.env.DEV ? this.player.devFlyMode : false,
+      devFlyActive: false,
     });
   }
 

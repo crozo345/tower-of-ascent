@@ -51,7 +51,6 @@ interface HUDProps {
   onToggleShiftLock: () => void;
   onToggleMusic: () => void;
   onToggleFullscreen: () => void;
-  onToggleDevFly?: () => void;
 }
 
 export const HUD: React.FC<HUDProps> = React.memo(({
@@ -73,7 +72,6 @@ export const HUD: React.FC<HUDProps> = React.memo(({
   onToggleShiftLock,
   onToggleMusic,
   onToggleFullscreen,
-  onToggleDevFly,
 }) => {
   const prevFloorRef = useRef<number>(0);
   const [floorBanner, setFloorBanner] = useState<{
@@ -179,25 +177,6 @@ export const HUD: React.FC<HUDProps> = React.memo(({
 
         {/* Quick Actions */}
         <div className="hud-actions">
-          {import.meta.env.DEV && onToggleDevFly && (
-            <button
-              type="button"
-              className={`hud-icon-btn hud-pov-btn ${hud.devFlyActive ? 'active' : ''}`}
-              onClick={onToggleDevFly}
-              title="Developer Fly Mode (F) — Dev Only"
-              style={{
-                borderColor: hud.devFlyActive ? '#fbbf24' : 'rgba(251,191,36,0.45)',
-                color: hud.devFlyActive ? '#fef08a' : '#fbbf24',
-                width: 'auto',
-                padding: '0 10px',
-                fontWeight: 800,
-                fontSize: '0.72rem',
-                letterSpacing: '0.04em',
-              }}
-            >
-              {hud.devFlyActive ? 'FLY ON (F)' : 'DEV FLY'}
-            </button>
-          )}
           <button
             type="button"
             className={`hud-icon-btn hud-pov-btn ${hud.shiftLock ? 'active' : ''}`}
@@ -299,20 +278,6 @@ export const HUD: React.FC<HUDProps> = React.memo(({
         <div className="hud-climb-pill">
           <ArrowUpCircle size={18} className="accent-cyan" />
           <span>{t(language, 'climbingLadder')}</span>
-        </div>
-      )}
-
-      {/* Temporary Developer-Only Fly Mode Banner */}
-      {import.meta.env.DEV && hud.devFlyActive && (
-        <div
-          className="hud-climb-pill"
-          style={{
-            borderColor: '#fbbf24',
-            color: '#fef08a',
-            background: 'rgba(15, 23, 42, 0.88)',
-          }}
-        >
-          <span>DEV FLY ACTIVE — Space ↑ · C / Ctrl ↓ · Shift Fast · F Land</span>
         </div>
       )}
 

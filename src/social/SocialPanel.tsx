@@ -499,11 +499,6 @@ export const SocialPanel = React.memo(function SocialPanel({
                 )}
               </button>
             )}
-            {import.meta.env.DEV && (
-              <button onClick={() => world.send({ type: 'devCoins' })} title={ar ? 'إضافة 500 عملة للتجربة' : 'Add 500 test coins'}>
-                <Coins size={16} />+500
-              </button>
-            )}
             {me && (inside || atGate(me.p)) && (
               <button onClick={() => world.send({ type: inside ? 'leave' : 'enter' })}>
                 {inside ? (ar ? 'عودة للوبي' : 'Exit arena') : ar ? 'ادخل ساحة الكف' : 'Enter Slap Zone'}
