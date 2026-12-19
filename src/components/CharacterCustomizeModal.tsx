@@ -27,6 +27,7 @@ import {
   getDefaultOutfit,
   randomizeOutfit,
   type CharacterOutfit,
+  type JacketStyle,
   type OutfitCategory,
 } from '../game/outfit';
 import '../styles/customize.css';
@@ -63,6 +64,24 @@ export const CharacterCustomizeModal: React.FC<CharacterCustomizeModalProps> = (
   const [category, setCategory] = useState<OutfitCategory>('tshirt');
   const [camView, setCamView] = useState<StudioCamView>('full');
   const [pose, setPose] = useState<StudioPose>('idle');
+  const lastJacketRef = useRef<Exclude<JacketStyle, 'none'>>(
+    outfit.jacketStyle !== 'none' ? outfit.jacketStyle : 'bomber'
+  );
+
+  const isWearingJacket = draft.jacketStyle !== 'none';
+  if (draft.jacketStyle !== 'none') {
+    lastJacketRef.current = draft.jacketStyle;
+  }
+
+  const toggleJacketWear = () => {
+    setDraft((prev) => {
+      if (prev.jacketStyle !== 'none') {
+        lastJacketRef.current = prev.jacketStyle;
+        return { ...prev, jacketStyle: 'none' };
+      }
+      return { ...prev, jacketStyle: lastJacketRef.current || 'bomber' };
+    });
+  };
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const rigRef = useRef<CharacterMesh | null>(null);
@@ -492,16 +511,43 @@ export const CharacterCustomizeModal: React.FC<CharacterCustomizeModalProps> = (
                 </div>
               </div>
 
-              {/* Currently Equipped Live Summary Pills */}
+              {/* Currently Equipped Live Summary Pills + 1-Click Wear / Remove Jacket Toggle */}
               <div className="cust-equipped-strip">
+                <button
+                  type="button"
+                  className={`cust-jacket-toggle ${isWearingJacket ? 'is-on' : 'is-off'}`}
+                  onClick={toggleJacketWear}
+                  title={
+                    isWearingJacket
+                      ? ar
+                        ? 'نزع الجاكيت لإظهار التيشيرت'
+                        : 'Take off jacket to show T-shirt'
+                      : ar
+                        ? 'لبس الجاكيت مرة أخرى'
+                        : 'Put jacket back on'
+                  }
+                >
+                  <Shirt size={13} />
+                  <span>
+                    {isWearingJacket
+                      ? ar
+                        ? 'نزع الجاكيت'
+                        : 'Remove Jacket'
+                      : ar
+                        ? 'لبس الجاكيت'
+                        : 'Wear Jacket'}
+                  </span>
+                </button>
                 <span className="cust-eq-pill">
                   <span className="cust-eq-dot" style={{ background: draft.tshirtColor }} />
                   {ar ? activeTeeName?.nameAr : activeTeeName?.nameEn}
                 </span>
-                <span className="cust-eq-pill">
-                  <span className="cust-eq-dot" style={{ background: draft.jacketColor }} />
-                  {ar ? activeJacketName?.nameAr : activeJacketName?.nameEn}
-                </span>
+                {isWearingJacket && (
+                  <span className="cust-eq-pill">
+                    <span className="cust-eq-dot" style={{ background: draft.jacketColor }} />
+                    {ar ? activeJacketName?.nameAr : activeJacketName?.nameEn}
+                  </span>
+                )}
                 <span className="cust-eq-pill">
                   <span
                     className="cust-eq-dot"
@@ -582,7 +628,26 @@ export const CharacterCustomizeModal: React.FC<CharacterCustomizeModalProps> = (
               <div className="cust-section">
                 <div className="cust-section-head">
                   <h3>{ar ? 'اختر التصميم' : 'Choose Style'}</h3>
-                  <small>{ar ? 'جميع الخيارات مجانية' : 'All styles free'}</small>
+                  {category === 'tshirt' || category === 'jacket' ? (
+                    <button
+                      type="button"
+                      className={`cust-jacket-toggle inline ${isWearingJacket ? 'is-on' : 'is-off'}`}
+                      onClick={toggleJacketWear}
+                    >
+                      <Shirt size={12} />
+                      <span>
+                        {isWearingJacket
+                          ? ar
+                            ? 'نزع الجاكيت'
+                            : 'Remove Jacket'
+                          : ar
+                            ? 'لبس الجاكيت'
+                            : 'Wear Jacket'}
+                      </span>
+                    </button>
+                  ) : (
+                    <small>{ar ? 'جميع الخيارات مجانية' : 'All styles free'}</small>
+                  )}
                 </div>
 
                 <div className="cust-style-grid">
@@ -615,7 +680,13 @@ export const CharacterCustomizeModal: React.FC<CharacterCustomizeModalProps> = (
                           key={st.id}
                           type="button"
                           className={`cust-style-card ${active ? 'active' : ''}`}
-                          onClick={() => setDraft((p) => ({ ...p, jacketStyle: st.id }))}
+                          onClick={() =>
+                            setDraft((p) => ({
+                              ...p,
+                              jacketStyle:
+                                st.id !== 'none' && p.jacketStyle === st.id ? 'none' : st.id,
+                            }))
+                          }
                         >
                           {active && (
                             <span className="cust-style-check">

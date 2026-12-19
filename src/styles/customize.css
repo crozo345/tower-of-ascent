@@ -273,7 +273,39 @@
 .cust-equipped-strip {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
+}
+.cust-jacket-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.14s ease, background 0.15s ease;
+}
+.cust-jacket-toggle.is-on {
+  background: linear-gradient(180deg, #2568a8, #144480);
+  border: 1.5px solid #a3e4ff;
+  color: #ffffff;
+  box-shadow: 0 2px #0b2d5c;
+}
+.cust-jacket-toggle.is-off {
+  background: linear-gradient(180deg, #ffeb83, #ffc531 58%, #ffae22);
+  border: 1.5px solid #fff0a4;
+  color: #10305d;
+  box-shadow: 0 2px #c77614;
+}
+.cust-jacket-toggle.inline {
+  padding: 4px 10px;
+  font-size: 0.71rem;
+}
+.cust-jacket-toggle:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
 }
 .cust-eq-pill {
   display: inline-flex;
