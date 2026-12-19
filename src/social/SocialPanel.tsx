@@ -219,7 +219,7 @@ export const SocialPanel = React.memo(function SocialPanel({
   const desc: Record<Item, string> = ar
     ? {
         hook: 'صوّب واضغط E للسحب (٣٦م).',
-        slap: 'اضغط E داخل ساحة الكف لصفع اللاعبين ودفعهم للخلف.',
+        slap: 'اضغط E في الباركور أو ساحة الكف لصفع اللاعبين ودفعهم للخلف.',
         slap_electric: 'صفعة كهربائية تصعق وتجمّد الخصم (١.٥ث) مع دفع.',
         slap_fire: 'صفعة نارية تقذف الخصم عاليًا بشرارات اللهب.',
         slap_heavy: 'قفاز عملاق بدفع هائل وتجميد راجدول ٢.٦ث.',
@@ -230,7 +230,7 @@ export const SocialPanel = React.memo(function SocialPanel({
       }
     : {
         hook: 'Aim & press E to grapple (36m).',
-        slap: 'Press E inside the Slap Zone to slap rivals and knock them back.',
+        slap: 'Press E anywhere in the Tower or Slap Zone to slap rivals and knock them back.',
         slap_electric: 'Voltage slap: knocks back + 1.5s electric shock stun.',
         slap_fire: 'Blazing uppercut slap with fiery high launch & embers.',
         slap_heavy: 'Titan gauntlet: massive knockback & 2.6s heavy ragdoll.',
@@ -1026,7 +1026,7 @@ export const SocialPanel = React.memo(function SocialPanel({
                     ) : shelf === 'slap' ? (
                       <>
                         <h2>{ar ? 'مجموعة قفازات الكف' : 'Slap Glove Arsenal'}</h2>
-                        <p>{ar ? 'تعمل داخل ساحة الكف المخصصة فقط!' : 'Usable inside the dedicated Slap Zone!'}</p>
+                        <p>{ar ? 'تعمل في الباركور بالكامل وساحة الكف!' : 'Works across the entire Tower & Slap Zone!'}</p>
                         <div style={{ display: 'grid', gap: '7px', width: '100%' }}>
                           {slapItems.map((slapKey) => {
                             const Pic = icons[slapKey];
