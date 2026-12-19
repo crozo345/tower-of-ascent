@@ -45,9 +45,9 @@ type StudioCamView = 'full' | 'upper' | 'shoes';
 type StudioPose = 'idle' | 'run' | 'victory';
 
 const CAM_TARGETS: Record<StudioCamView, { y: number; z: number; lookY: number }> = {
-  full: { y: 1.32, z: 3.75, lookY: 0.94 },
-  upper: { y: 1.44, z: 2.55, lookY: 1.18 },
-  shoes: { y: 0.62, z: 2.35, lookY: 0.34 },
+  full: { y: 1.38, z: 4.55, lookY: 0.98 },
+  upper: { y: 1.46, z: 3.15, lookY: 1.16 },
+  shoes: { y: 0.68, z: 2.95, lookY: 0.38 },
 };
 
 export const CharacterCustomizeModal: React.FC<CharacterCustomizeModalProps> = ({
@@ -332,7 +332,6 @@ export const CharacterCustomizeModal: React.FC<CharacterCustomizeModalProps> = (
   const selectCategory = (next: OutfitCategory) => {
     setCategory(next);
     if (next === 'shoes') setCamView('shoes');
-    else if (next === 'tshirt' || next === 'jacket') setCamView('upper');
     else setCamView('full');
   };
 

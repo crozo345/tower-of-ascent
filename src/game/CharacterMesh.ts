@@ -662,6 +662,8 @@ export class CharacterMesh {
     const width = maya ? .375 : .4;
     const lSleeveMesh = summit(`${id}Sleeve`);
     const rSleeveMesh = summit(`${id}Sleeve`);
+    const lGloveMesh = summit(`${id}Glove`);
+    const rGloveMesh = summit(`${id}Glove`);
     const lThighMesh = summit(`${id}Thigh`);
     const rThighMesh = summit(`${id}Thigh`);
     const lBootMesh = summit(`${id}Boot`);
@@ -673,12 +675,12 @@ export class CharacterMesh {
     const leftHip = joint(hips,-.15,0,lThighMesh);
     const rightHip = joint(hips,.15,0,rThighMesh);
     const baseStaticMeshes: THREE.Object3D[] = [jacket];
-    for (const m of [lSleeveMesh, rSleeveMesh, lThighMesh, rThighMesh, lBootMesh, rBootMesh]) {
+    for (const m of [lSleeveMesh, rSleeveMesh, lGloveMesh, rGloveMesh, lThighMesh, rThighMesh, lBootMesh, rBootMesh]) {
       if (m) baseStaticMeshes.push(m);
     }
     return { group, hips, torso, head, hairBounceGroup, backHairSway, leftShoulder, rightShoulder, leftHip, rightHip,
-      leftForearm: joint(leftShoulder,0,-.295,summit(`${id}Glove`)),
-      rightForearm: joint(rightShoulder,0,-.295,summit(`${id}Glove`)),
+      leftForearm: joint(leftShoulder,0,-.295,lGloveMesh),
+      rightForearm: joint(rightShoulder,0,-.295,rGloveMesh),
       leftShin: joint(leftHip,0,-.34,lBootMesh),
       rightShin: joint(rightHip,0,-.34,rBootMesh),
       primaryFlashMat: jacket.material,
@@ -1333,7 +1335,7 @@ export class CharacterMesh {
             staticMeshes.push(child);
           }
         }
-        for (const limb of [rig.leftShoulder, rig.rightShoulder, rig.leftHip, rig.rightHip, rig.leftShin, rig.rightShin]) {
+        for (const limb of [rig.leftShoulder, rig.rightShoulder, rig.leftForearm, rig.rightForearm, rig.leftHip, rig.rightHip, rig.leftShin, rig.rightShin]) {
           for (const child of limb.children) {
             if (child !== rig.leftForearm && child !== rig.rightForearm && child !== rig.leftShin && child !== rig.rightShin) {
               staticMeshes.push(child);
@@ -1347,6 +1349,8 @@ export class CharacterMesh {
         torso: rig.torso,
         leftShoulder: rig.leftShoulder,
         rightShoulder: rig.rightShoulder,
+        leftForearm: rig.leftForearm,
+        rightForearm: rig.rightForearm,
         leftHip: rig.leftHip,
         rightHip: rig.rightHip,
         leftShin: rig.leftShin,

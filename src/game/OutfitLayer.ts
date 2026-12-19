@@ -7,11 +7,13 @@ export interface RigClothingAnchors {
   torso: THREE.Group;
   leftShoulder: THREE.Group;
   rightShoulder: THREE.Group;
+  leftForearm: THREE.Group;
+  rightForearm: THREE.Group;
   leftHip: THREE.Group;
   rightHip: THREE.Group;
   leftShin: THREE.Group;
   rightShin: THREE.Group;
-  /** Original static clothing meshes hidden when custom outfit is active (Face/Hair/Gloves stay visible!) */
+  /** Original static clothing meshes hidden when custom outfit is active (Face & Hair stay visible!) */
   baseStaticMeshes: THREE.Object3D[];
 }
 
@@ -335,11 +337,18 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
   // Tailored PBR Materials with subtle woven texture & metallic hardware
   const skinMat = trackMat({ color: '#f3d8c6', roughness: 0.44, metalness: 0.02 });
   const teeSideMat = trackMat({ color: '#f8fafc', map: weaveTex, roughness: 0.64, metalness: 0.03 });
-  const teeFrontMat = trackMat({ color: '#ffffff', roughness: 0.56, metalness: 0.03 });
+  const teeFrontMat = trackMat({
+    color: '#ffffff',
+    roughness: 0.56,
+    metalness: 0.03,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const jacketMat = trackMat({ color: '#2563eb', map: weaveTex, roughness: 0.52, metalness: 0.08 });
   const jacketDarkMat = trackMat({ color: '#17386e', map: weaveTex, roughness: 0.62, metalness: 0.06 });
   const sleeveMat = trackMat({ color: '#2563eb', map: weaveTex, roughness: 0.52, metalness: 0.08 });
-  const cuffMat = trackMat({ color: '#0f2547', roughness: 0.68, metalness: 0.04 });
+  const cuffMat = trackMat({ color: '#0f2547', roughness: 0.68, metalness: 0.04, side: THREE.DoubleSide });
   const trimStripeMat = trackMat({ color: '#f8fafc', roughness: 0.42, metalness: 0.05 });
   const metalMat = trackMat({ color: '#e2e8f0', roughness: 0.24, metalness: 0.88 });
   const goldMetalMat = trackMat({ color: '#fbbf24', roughness: 0.26, metalness: 0.85 });
@@ -375,9 +384,9 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
   neckMesh.position.set(0, 0.66, 0);
   torsoGroup.add(neckMesh);
 
-  // Sculpted rounded T-shirt torso core
+  // Sculpted rounded T-shirt torso core (broad enough to meet shoulder joints seamlessly!)
   const teeBodyMesh = new THREE.Mesh(
-    trackGeo(createRoundedBoxGeo(0.56 * wScale, 0.64, 0.31, 0.055, 3)),
+    trackGeo(createRoundedBoxGeo(0.59 * wScale, 0.64, 0.31, 0.055, 3)),
     teeSideMat
   );
   teeBodyMesh.position.set(0, 0.33, 0);
@@ -385,12 +394,12 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
   teeBodyMesh.receiveShadow = true;
   torsoGroup.add(teeBodyMesh);
 
-  // Crisp front curved graphic print panel sitting flush on the chest (+Z)
+  // Crisp front graphic print panel sitting flush on the chest (+Z)
   const teeFrontPlane = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(0.47 * wScale, 0.56)),
+    trackGeo(new THREE.PlaneGeometry(0.49 * wScale, 0.55)),
     teeFrontMat
   );
-  teeFrontPlane.position.set(0, 0.335, 0.158);
+  teeFrontPlane.position.set(0, 0.335, 0.157);
   torsoGroup.add(teeFrontPlane);
 
   // Sculpted ribbed crew collar ring around neck
@@ -552,73 +561,127 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
   varsityGroup.add(letterPatch);
   jacketGroup.add(varsityGroup);
 
-  // PUFFER VEST: Sculpted rounded quilted horizontal baffles
+  // PUFFER VEST: Open-front sculpted quilted horizontal baffles (back + left/right chest panels so T-Shirt shows cleanly!)
   const vestRibs = new THREE.Group();
-  for (const ry of [0.17, 0.29, 0.41, 0.53]) {
-    const baffle = new THREE.Mesh(
-      trackGeo(createRoundedBoxGeo(0.635 * wScale, 0.095, 0.375, 0.042, 3)),
+  for (const ry of [0.165, 0.285, 0.405, 0.525]) {
+    const backBaffle = new THREE.Mesh(
+      trackGeo(createRoundedBoxGeo(0.64 * wScale, 0.10, 0.19, 0.04, 3)),
       jacketMat
     );
-    baffle.position.set(0, ry, 0);
-    baffle.castShadow = true;
-    vestRibs.add(baffle);
+    backBaffle.position.set(0, ry, -0.095);
+    backBaffle.castShadow = true;
+    vestRibs.add(backBaffle);
+
+    for (const sx of [-1, 1]) {
+      const frontBaffle = new THREE.Mesh(
+        trackGeo(createRoundedBoxGeo(0.21 * wScale, 0.10, 0.37, 0.038, 3)),
+        jacketMat
+      );
+      frontBaffle.position.set(sx * 0.22 * wScale, ry, 0.005);
+      frontBaffle.castShadow = true;
+      vestRibs.add(frontBaffle);
+    }
   }
   jacketGroup.add(vestRibs);
 
   // =========================================================================
-  // 2. ARMS / SLEEVES (Sculpted Rounded Sleeves, Ribbed Striped Cuffs & Zip Pocket)
+  // 2. ARMS, SLEEVES, FOREARMS & STYLIZED HANDS (Zero baked glove-cuff clash!)
   // =========================================================================
-  const sleeveGeoLong = trackGeo(createRoundedBoxGeo(0.23, 0.34, 0.23, 0.055, 3));
-  const sleeveGeoShort = trackGeo(createRoundedBoxGeo(0.235, 0.18, 0.235, 0.05, 3));
-  const armSkinGeo = trackGeo(new THREE.CylinderGeometry(0.082, 0.076, 0.24, 12));
-  const cuffGeo = trackGeo(createRoundedBoxGeo(0.238, 0.068, 0.238, 0.025, 2));
-  const cuffStripeGeo = trackGeo(createRoundedBoxGeo(0.244, 0.018, 0.244, 0.008, 1));
+  const shoulderCapGeo = trackGeo(new THREE.SphereGeometry(0.118, 14, 12));
+  const sleeveGeoUpper = trackGeo(createRoundedBoxGeo(0.225, 0.31, 0.225, 0.055, 3));
+  const sleeveGeoShort = trackGeo(createRoundedBoxGeo(0.228, 0.19, 0.228, 0.052, 3));
+  const upperSkinGeo = trackGeo(new THREE.CylinderGeometry(0.082, 0.078, 0.21, 14));
+  const elbowJointGeo = trackGeo(new THREE.SphereGeometry(0.078, 12, 10));
+
+  // Forearm pivot sits at y = -0.295 relative to shoulder; extends downward to hand!
+  const lowerSleeveGeo = trackGeo(createRoundedBoxGeo(0.21, 0.21, 0.21, 0.05, 3));
+  const cuffGeo = trackGeo(createRoundedBoxGeo(0.218, 0.062, 0.218, 0.022, 2));
+  const cuffStripeGeo = trackGeo(createRoundedBoxGeo(0.224, 0.018, 0.224, 0.008, 1));
+  const lowerArmSkinGeo = trackGeo(new THREE.CylinderGeometry(0.076, 0.068, 0.22, 14));
+  const handGeo = trackGeo(createRoundedBoxGeo(0.145, 0.155, 0.145, 0.048, 3));
   const sleevePocketGeo = trackGeo(createRoundedBoxGeo(0.036, 0.11, 0.09, 0.012, 2));
 
-  const longSleeves: THREE.Mesh[] = [];
-  const shortSleeves: THREE.Mesh[] = [];
-  const bareArms: THREE.Mesh[] = [];
-  const sleeveCuffs: THREE.Group[] = [];
+  const longUpperSleeves: THREE.Group[] = [];
+  const shortUpperSleeves: THREE.Group[] = [];
+  const bareUpperArms: THREE.Mesh[] = [];
+  const longForearmSleeves: THREE.Group[] = [];
+  const bareForearms: THREE.Group[] = [];
   const bomberSleevePockets: THREE.Mesh[] = [];
 
-  for (const [idx, shoulder] of [anchors.leftShoulder, anchors.rightShoulder].entries()) {
-    const g = new THREE.Group();
-    addTo(shoulder, g);
+  const arms: Array<{ shoulder: THREE.Group; forearm: THREE.Group; side: -1 | 1 }> = [
+    { shoulder: anchors.leftShoulder, forearm: anchors.leftForearm, side: -1 },
+    { shoulder: anchors.rightShoulder, forearm: anchors.rightForearm, side: 1 },
+  ];
 
-    const longSl = new THREE.Mesh(sleeveGeoLong, sleeveMat);
-    longSl.position.set(0, -0.15, 0);
+  for (const arm of arms) {
+    // Upper arm group attached to shoulder pivot
+    const sg = new THREE.Group();
+    addTo(arm.shoulder, sg);
+
+    const longGrp = new THREE.Group();
+    const longCap = new THREE.Mesh(shoulderCapGeo, sleeveMat);
+    longCap.position.set(0, -0.01, 0);
+    const longSl = new THREE.Mesh(sleeveGeoUpper, sleeveMat);
+    longSl.position.set(0, -0.155, 0);
     longSl.castShadow = true;
-    g.add(longSl);
-    longSleeves.push(longSl);
+    longGrp.add(longCap, longSl);
+    sg.add(longGrp);
+    longUpperSleeves.push(longGrp);
 
-    const cuffGrp = new THREE.Group();
-    const cuff = new THREE.Mesh(cuffGeo, cuffMat);
-    cuff.position.set(0, -0.295, 0);
-    const cuffLine = new THREE.Mesh(cuffStripeGeo, trimStripeMat);
-    cuffLine.position.set(0, -0.295, 0);
-    cuffGrp.add(cuff, cuffLine);
-    g.add(cuffGrp);
-    sleeveCuffs.push(cuffGrp);
-
-    // Bomber utility zip pocket on left upper arm
-    if (idx === 0) {
+    if (arm.side === -1) {
       const sp = new THREE.Mesh(sleevePocketGeo, jacketDarkMat);
-      sp.position.set(-0.115, -0.12, 0);
-      g.add(sp);
+      sp.position.set(-0.114, -0.13, 0);
+      sg.add(sp);
       bomberSleevePockets.push(sp);
     }
 
+    const shortGrp = new THREE.Group();
+    const shortCap = new THREE.Mesh(shoulderCapGeo, teeSideMat);
+    shortCap.position.set(0, -0.01, 0);
     const shortSl = new THREE.Mesh(sleeveGeoShort, teeSideMat);
-    shortSl.position.set(0, -0.08, 0);
+    shortSl.position.set(0, -0.085, 0);
     shortSl.castShadow = true;
-    g.add(shortSl);
-    shortSleeves.push(shortSl);
+    shortGrp.add(shortCap, shortSl);
+    sg.add(shortGrp);
+    shortUpperSleeves.push(shortGrp);
 
-    const bare = new THREE.Mesh(armSkinGeo, skinMat);
-    bare.position.set(0, -0.215, 0);
-    bare.castShadow = true;
-    g.add(bare);
-    bareArms.push(bare);
+    const bareUp = new THREE.Mesh(upperSkinGeo, skinMat);
+    bareUp.position.set(0, -0.21, 0);
+    bareUp.castShadow = true;
+    sg.add(bareUp);
+    bareUpperArms.push(bareUp);
+
+    // Lower arm + cuff + stylized hand attached to forearm pivot!
+    const fg = new THREE.Group();
+    addTo(arm.forearm, fg);
+
+    const longForeGrp = new THREE.Group();
+    const lowerSl = new THREE.Mesh(lowerSleeveGeo, sleeveMat);
+    lowerSl.position.set(0, -0.075, 0);
+    lowerSl.castShadow = true;
+    const cuff = new THREE.Mesh(cuffGeo, cuffMat);
+    cuff.position.set(0, -0.18, 0);
+    const cuffLine = new THREE.Mesh(cuffStripeGeo, trimStripeMat);
+    cuffLine.position.set(0, -0.18, 0);
+    longForeGrp.add(lowerSl, cuff, cuffLine);
+    fg.add(longForeGrp);
+    longForearmSleeves.push(longForeGrp);
+
+    const bareForeGrp = new THREE.Group();
+    const elbowCap = new THREE.Mesh(elbowJointGeo, skinMat);
+    elbowCap.position.set(0, 0.0, 0);
+    const bareLow = new THREE.Mesh(lowerArmSkinGeo, skinMat);
+    bareLow.position.set(0, -0.105, 0);
+    bareLow.castShadow = true;
+    bareForeGrp.add(elbowCap, bareLow);
+    fg.add(bareForeGrp);
+    bareForearms.push(bareForeGrp);
+
+    // Clean stylized rounded hand always seamlessly attached at the wrist
+    const hand = new THREE.Mesh(handGeo, skinMat);
+    hand.position.set(0, -0.245, 0);
+    hand.castShadow = true;
+    fg.add(hand);
   }
 
   // =========================================================================
@@ -779,9 +842,9 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
     shinG.add(sockG);
     sockGroups.push(sockG);
 
-    // Sculpted 3D Shoe Assembly
+    // Sculpted 3D Shoe Assembly (seated solidly flush at ground Y = 0.0!)
     const shoeGrp = new THREE.Group();
-    shoeGrp.position.set(0, -0.275, 0.042);
+    shoeGrp.position.set(0, -0.305, 0.042);
 
     const shoeTread = new THREE.Mesh(shoeTreadGeo, treadMat);
     shoeTread.position.set(0, -0.078, 0);
@@ -890,14 +953,16 @@ export function attachModularOutfitLayer(anchors: RigClothingAnchors): OutfitVis
     // Show T-shirt graphic cleanly when no jacket, bomber, or vest!
     teeFrontPlane.visible = !isHoodie && !isVarsity;
 
-    // Sleeves: long sleeves for Bomber/Hoodie/Varsity; short T-shirt sleeves + bare arms for No Jacket & Vest!
+    // Sleeves: full articulated long sleeves + cuffs for Bomber/Hoodie/Varsity;
+    // crisp short T-shirt sleeves + bare elbows/forearms for No Jacket & Puffer Vest!
     const useLongSleeves = hasJacket && !isVest;
     sleeveMat.color.set(isVarsity ? (jacketLight ? '#1e293b' : '#f8fafc') : outfit.jacketColor);
-    for (const s of longSleeves) s.visible = useLongSleeves;
-    for (const c of sleeveCuffs) c.visible = useLongSleeves;
+    for (const s of longUpperSleeves) s.visible = useLongSleeves;
+    for (const f of longForearmSleeves) f.visible = useLongSleeves;
     for (const p of bomberSleevePockets) p.visible = isBomber;
-    for (const s of shortSleeves) s.visible = !useLongSleeves;
-    for (const b of bareArms) b.visible = !useLongSleeves;
+    for (const s of shortUpperSleeves) s.visible = !useLongSleeves;
+    for (const b of bareUpperArms) b.visible = !useLongSleeves;
+    for (const bf of bareForearms) bf.visible = !useLongSleeves;
 
     // 3. Shorts vs Pants
     const isShorts = outfit.bottomType === 'shorts';
